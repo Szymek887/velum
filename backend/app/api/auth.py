@@ -167,3 +167,116 @@ def logout(request: Request, auth: Auth, db: DbSession, store: Store) -> Respons
 @router.get("/me")
 def me(user: Annotated[User, Depends(current_user)]) -> dict[str, int | str]:
     return {"id": user.id, "login": user.login, "role": user.role.value}
+
+
+class PasswordChangeRequest(BaseModel):
+    current_password: str = Field(max_length=128)
+    new_password: str = Field(max_length=256)
+
+
+def setup_session(auth: Auth) -> tuple[str, SessionData]:
+    token, session = auth
+    if session.stage != Stage.SETUP:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, NOT_AUTHENTICATED)
+    return token, session
+
+
+SetupAuth = Annotated[tuple[str, SessionData], Depends(setup_session)]
+
+
+def _setup_user(db: Session, store: SessionStore, token: str, session: SessionData) -> User:
+    user = lock_user_row(db, session.user_id)
+    if user is None or not user.active:
+        store.destroy(token)
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, NOT_AUTHENTICATED)
+    return user
+
+
+@router.post("/password")
+def change_password(
+    body: PasswordChangeRequest,
+    request: Request,
+    response: Response,
+    auth: SetupAuth,
+    db: DbSession,
+    store: Store,
+) -> dict[str, NextStep]:
+    """Wymuszona zmiana hasła tymczasowego przy pierwszym logowaniu (WF-03)."""
+    token, session = auth
+    ip = client_ip(request)
+    user = _setup_user(db, store, token, session)
+    if not passwords.verify_password(user.password_hash, body.current_password):
+        register_failure(db, user, ip)
+        if is_locked(user):
+            store.destroy(token)
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, INVALID_CREDENTIALS)
+    try:
+        passwords.validate_new_password(body.new_password)
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+    if body.new_password == body.current_password:
+        db.rollback()
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "Nowe hasło musi różnić się od obecnego"
+        )
+    user.password_hash = passwords.hash_password(body.new_password)
+    user.must_change_password = False
+    audit.record(db, Action.PASSWORD_CHANGED, user_id=user.id, ip=ip)
+    db.commit()
+    step = next_step(user)
+    if step == "totp":
+        # TOTP już skonfigurowany: dalej zwykły drugi etap logowania.
+        store.destroy(token)
+        set_session_cookie(response, store.create(user.id, Stage.TOTP))
+    return {"next": step}
+
+
+@router.post("/totp/setup")
+def setup_totp(auth: SetupAuth, db: DbSession, store: Store) -> dict[str, str]:
+    token, session = auth
+    user = _setup_user(db, store, token, session)
+    if user.must_change_password:
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, "Najpierw zmień hasło")
+    if user.totp_confirmed:
+        db.rollback()
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Uwierzytelnianie dwuskładnikowe jest już skonfigurowane"
+        )
+    secret = totp.new_secret()
+    user.totp_secret = fields.encrypt(secret)
+    user.totp_last_step = None
+    db.commit()
+    return {"secret": secret, "otpauth_uri": totp.provisioning_uri(secret, user.login)}
+
+
+@router.post("/totp/confirm", response_model=None)
+def confirm_totp(
+    body: CodeRequest,
+    request: Request,
+    response: Response,
+    auth: SetupAuth,
+    db: DbSession,
+    store: Store,
+) -> dict[str, str] | JSONResponse:
+    token, session = auth
+    ip = client_ip(request)
+    user = _setup_user(db, store, token, session)
+    if user.must_change_password or user.totp_confirmed or user.totp_secret is None:
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, "Najpierw rozpocznij konfigurację kodu")
+    if is_locked(user):
+        db.rollback()
+        store.destroy(token)
+        return locked_response(user)
+    step = totp.verify(fields.decrypt(user.totp_secret), body.code, user.totp_last_step)
+    if step is None:
+        register_failure(db, user, ip)
+        if is_locked(user):
+            store.destroy(token)
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, INVALID_CODE)
+    user.totp_confirmed = True
+    user.totp_last_step = step
+    audit.record(db, Action.TOTP_CONFIGURED, user_id=user.id, ip=ip)
+    return complete_login(db, store, response, user, token, ip)
