@@ -29,4 +29,6 @@ USER velum
 ENV PATH="/srv/velum/.venv/bin:$PATH"
 WORKDIR /srv/velum/backend
 EXPOSE 8000
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# Migracje przy starcie; nagłówki X-Forwarded-* przyjmowane od Caddy (port 8000 nie jest
+# publikowany na hoście), dzięki czemu audyt zapisuje prawdziwy adres klienta.
+CMD ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips='*'"]
