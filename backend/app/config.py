@@ -11,8 +11,6 @@ class Settings(BaseSettings):
 
     database_url: str
     redis_url: str
-    # Klucz AES-256 (base64 z 32 bajtów) do szyfrowania pól, np. sekretów TOTP.
-    secret_key: str
     # Plik z kluczem głównym (base64 z 32 bajtów), poza wolumenem danych (NF-10).
     master_key_file: Path
     # Katalog danych: sejf oryginałów i dane pośrednie zadań.

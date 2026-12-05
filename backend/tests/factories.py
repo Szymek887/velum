@@ -25,12 +25,15 @@ def make_user(
         login=login,
         password_hash=passwords.hash_password(password),
         role=role,
-        totp_secret=fields.encrypt(totp_secret) if totp_secret else None,
         totp_confirmed=totp_secret is not None,
         must_change_password=must_change_password,
         active=active,
     )
     db.add(user)
+    # Szyfrogram sekretu jest powiązany z identyfikatorem wiersza, więc najpierw zapis.
+    db.flush()
+    if totp_secret:
+        user.totp_secret = fields.encrypt(totp_secret, fields.totp_context(user.id))
     db.commit()
     return user
 

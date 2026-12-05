@@ -155,7 +155,11 @@ def submit_totp(
         db.rollback()
         store.destroy(token)
         return locked_response(user)
-    step = totp.verify(fields.decrypt(user.totp_secret), body.code, user.totp_last_step)
+    step = totp.verify(
+        fields.decrypt(user.totp_secret, fields.totp_context(user.id)),
+        body.code,
+        user.totp_last_step,
+    )
     if step is None:
         register_failure(db, user, ip)
         if is_locked(user):
@@ -259,7 +263,7 @@ def setup_totp(auth: SetupAuth, db: DbSession, store: Store) -> dict[str, str]:
             status.HTTP_409_CONFLICT, "Uwierzytelnianie dwuskładnikowe jest już skonfigurowane"
         )
     secret = totp.new_secret()
-    user.totp_secret = fields.encrypt(secret)
+    user.totp_secret = fields.encrypt(secret, fields.totp_context(user.id))
     user.totp_last_step = None
     db.commit()
     return {"secret": secret, "otpauth_uri": totp.provisioning_uri(secret, user.login)}
@@ -284,7 +288,11 @@ def confirm_totp(
         db.rollback()
         store.destroy(token)
         return locked_response(user)
-    step = totp.verify(fields.decrypt(user.totp_secret), body.code, user.totp_last_step)
+    step = totp.verify(
+        fields.decrypt(user.totp_secret, fields.totp_context(user.id)),
+        body.code,
+        user.totp_last_step,
+    )
     if step is None:
         register_failure(db, user, ip)
         if is_locked(user):
