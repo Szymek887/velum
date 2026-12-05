@@ -1,0 +1,87 @@
+name: velum
+
+x-backend-env: &backend-env
+  VELUM_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-velum}:${POSTGRES_PASSWORD:?Ustaw POSTGRES_PASSWORD w pliku .env}@db:5432/${POSTGRES_DB:-velum}
+  VELUM_REDIS_URL: redis://redis:6379/0
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-velum}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Ustaw POSTGRES_PASSWORD w pliku .env}
+      POSTGRES_DB: ${POSTGRES_DB:-velum}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    build:
+      context: .
+      dockerfile: deploy/backend.Dockerfile
+    image: velum-backend:dev
+    restart: unless-stopped
+    environment: *backend-env
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health/ready', timeout=5)"
+      interval: 10s
+      timeout: 6s
+      retries: 6
+      start_period: 10s
+
+  worker:
+    # Ten sam obraz co backend; budowany raz przez usługę backend.
+    image: velum-backend:dev
+    pull_policy: never
+    restart: unless-stopped
+    command: ["celery", "-A", "app.worker", "worker", "--concurrency=3", "--loglevel=info"]
+    environment: *backend-env
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  web:
+    build:
+      context: .
+      dockerfile: deploy/web.Dockerfile
+    image: velum-web:dev
+    restart: unless-stopped
+    environment:
+      VELUM_DOMAIN: ${VELUM_DOMAIN:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - caddy-data:/data
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  db-data:
+  caddy-data:
