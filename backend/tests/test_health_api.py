@@ -38,3 +38,13 @@ def test_ready_returns_503_when_database_down(client, monkeypatch):
 
     assert response.status_code == 503
     assert response.json() == {"status": "error", "database": False, "redis": True}
+
+
+def test_ready_returns_503_when_redis_down(client, monkeypatch):
+    monkeypatch.setattr(main, "check_database", lambda url: True)
+    monkeypatch.setattr(main, "check_redis", lambda url: False)
+
+    response = client.get("/api/health/ready")
+
+    assert response.status_code == 503
+    assert response.json() == {"status": "error", "database": True, "redis": False}
