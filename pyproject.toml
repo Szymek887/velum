@@ -1,0 +1,33 @@
+[project]
+name = "velum"
+version = "0.1.0"
+description = "Velum: system automatycznej anonimizacji materiałów wideo i audio"
+requires-python = ">=3.12,<3.13"
+dependencies = ["velum-engine"]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "ruff>=0.8",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+velum-engine = { workspace = true }
+
+[tool.uv.workspace]
+members = ["engine"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+extend-exclude = ["docs"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.pytest.ini_options]
+testpaths = ["engine/tests"]
+addopts = "--import-mode=importlib"
