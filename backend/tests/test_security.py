@@ -103,3 +103,46 @@ def test_totp_new_secret_is_valid_base32():
     from app.security import totp
 
     assert len(base64.b32decode(totp.new_secret())) >= 20
+
+
+def test_field_encryption_roundtrip():
+    from app.security import fields
+
+    assert fields.decrypt(fields.encrypt("tajny-sekret")) == "tajny-sekret"
+
+
+def test_field_encryption_uses_random_nonce():
+    from app.security import fields
+
+    assert fields.encrypt("tajny-sekret") != fields.encrypt("tajny-sekret")
+
+
+def test_field_encryption_does_not_contain_plaintext():
+    from app.security import fields
+
+    assert b"tajny-sekret" not in fields.encrypt("tajny-sekret")
+
+
+def test_field_decryption_rejects_tampered_ciphertext():
+    from cryptography.exceptions import InvalidTag
+
+    from app.security import fields
+
+    token = bytearray(fields.encrypt("tajny-sekret"))
+    token[-1] ^= 0x01
+
+    with pytest.raises(InvalidTag):
+        fields.decrypt(bytes(token))
+
+
+def test_field_key_must_be_32_bytes(monkeypatch):
+    from app.config import get_settings
+    from app.security import fields
+
+    monkeypatch.setenv("VELUM_SECRET_KEY", "a3JvdGtp")
+    get_settings.cache_clear()
+    try:
+        with pytest.raises(ValueError, match="32 bajtów"):
+            fields.encrypt("x")
+    finally:
+        get_settings.cache_clear()
