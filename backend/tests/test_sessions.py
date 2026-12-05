@@ -81,3 +81,17 @@ def test_redis_stores_only_token_hash(redis_client):
             assert all(token.encode() not in v for v in redis_client.hgetall(key).values())
         else:
             assert all(token.encode() not in m for m in redis_client.smembers(key))
+
+
+def test_incomplete_session_hash_is_treated_as_missing(redis_client):
+    import hashlib
+
+    store = SessionStore(redis_client)
+    token = store.create(7, Stage.FULL)
+    key = f"session:{hashlib.sha256(token.encode()).hexdigest()}"
+    # Wyścig: destroy() usunął sesję, a odświeżenie last_seen odtworzyło klucz bez reszty pól.
+    redis_client.delete(key)
+    redis_client.hset(key, "last_seen", "2026-12-05T12:00:00+00:00")
+
+    assert store.get(token) is None
+    assert not redis_client.exists(key)

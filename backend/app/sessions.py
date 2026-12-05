@@ -74,6 +74,10 @@ class SessionStore:
         if not raw:
             return None
         data = {k.decode(): v.decode() for k, v in raw.items()}
+        if not {"user_id", "stage", "created_at", "last_seen"} <= data.keys():
+            # Klucz odtworzony przez odświeżenie last_seen po równoległym destroy().
+            self._redis.delete(_session_key(digest))
+            return None
         session = SessionData(
             user_id=int(data["user_id"]),
             stage=Stage(data["stage"]),
