@@ -9,7 +9,14 @@ from app.health import check_database, check_redis
 
 
 def create_app() -> FastAPI:
-    app = FastAPI(title="Velum", docs_url="/api/docs", openapi_url="/api/openapi.json")
+    # Dokumentacja API tylko na żądanie (VELUM_ENABLE_DOCS=true), nie w produkcji.
+    docs = get_settings().enable_docs
+    app = FastAPI(
+        title="Velum",
+        docs_url="/api/docs" if docs else None,
+        redoc_url=None,
+        openapi_url="/api/openapi.json" if docs else None,
+    )
 
     @app.get("/api/health")
     def liveness() -> dict[str, str]:
