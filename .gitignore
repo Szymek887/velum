@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# Node
+node_modules/
+dist/
+
+# Konfiguracja lokalna i sekrety
+.env
+
+# Dane lokalne (nagrania, sejf, wyniki)
+data/
+
+# IDE
+.idea/
+.vscode/
+
+# Dokumentacja wymagań zostaje poza repozytorium
+*.docx
