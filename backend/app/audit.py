@@ -1,0 +1,43 @@
+"""Zapis zdarzeń w dzienniku audytu (WF-43). Wpis zatwierdza się razem z operacją."""
+
+from enum import StrEnum
+from typing import Any
+
+from sqlalchemy.orm import Session
+
+from app.models import AuditLog
+
+
+class Action(StrEnum):
+    LOGIN_SUCCESS = "auth.login_success"
+    LOGIN_FAILED = "auth.login_failed"
+    ACCOUNT_LOCKED = "auth.account_locked"
+    LOGOUT = "auth.logout"
+    PASSWORD_CHANGED = "auth.password_changed"
+    TOTP_CONFIGURED = "auth.totp_configured"
+    USER_CREATED = "user.created"
+    USER_UPDATED = "user.updated"
+    USER_TOTP_RESET = "user.totp_reset"
+
+
+def record(
+    db: Session,
+    action: Action,
+    *,
+    user_id: int | None,
+    ip: str | None,
+    object_type: str | None = None,
+    object_id: str | int | None = None,
+    details: dict[str, Any] | None = None,
+) -> AuditLog:
+    entry = AuditLog(
+        action=action.value,
+        user_id=user_id,
+        ip=ip,
+        object_type=object_type,
+        object_id=None if object_id is None else str(object_id),
+        details=details or {},
+    )
+    db.add(entry)
+    db.flush()
+    return entry
