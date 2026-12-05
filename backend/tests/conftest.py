@@ -88,3 +88,25 @@ def frozen_clock(monkeypatch: pytest.MonkeyPatch) -> FrozenClock:
     clock = FrozenClock(datetime(2026, 12, 5, 12, 0, tzinfo=UTC))
     monkeypatch.setattr(app.clock, "utcnow", lambda: clock.now)
     return clock
+
+
+@pytest.fixture
+def store(redis_client):
+    from app.sessions import SessionStore
+
+    return SessionStore(redis_client)
+
+
+@pytest.fixture
+def client(db, store):
+    from fastapi.testclient import TestClient
+
+    from app.db import get_db
+    from app.deps import get_session_store
+    from app.main import create_app
+
+    application = create_app()
+    application.dependency_overrides[get_db] = lambda: db
+    application.dependency_overrides[get_session_store] = lambda: store
+    with TestClient(application, base_url="https://testserver") as test_client:
+        yield test_client
