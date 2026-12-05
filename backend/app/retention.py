@@ -4,17 +4,20 @@ import logging
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import audit, clock
+from app import audit, clock, jobs
 from app.audit import Action
 from app.models import RETENTION_MIN_S, Job, JobStatus, SystemSettings, VaultEntry
 from app.vault.service import ORPHAN_MIN_AGE_S, Vault
 
 logger = logging.getLogger(__name__)
 
+# Zadanie bez przeglądu dłużej niż 7 dni od analizy wygasa (WF-38).
+REVIEW_TIMEOUT = timedelta(days=7)
 SWEEP_INTERVAL_S = 30
 
 # Funkcje usuwające dane pośrednie zadania z bazy, wywoływane przed zniszczeniem klucza.
@@ -24,6 +27,7 @@ PURGE_HOOKS: list[Callable[[Session, uuid.UUID], None]] = []
 
 @dataclass(frozen=True)
 class SweepReport:
+    expired_reviews: int
     shredded: int
     orphans_removed: int
 
@@ -47,6 +51,29 @@ def _lock_job(db: Session, job_id: uuid.UUID) -> Job | None:
     """Blokuje wiersz zadania; zadanie przetwarzane przez inny przebieg jest pomijane."""
     query = select(Job).where(Job.id == job_id).with_for_update(skip_locked=True)
     return db.scalars(query).one_or_none()
+
+
+def _expire_unreviewed(db: Session) -> int:
+    deadline = clock.utcnow() - REVIEW_TIMEOUT
+    candidates = list(
+        db.scalars(
+            select(Job.id).where(Job.status == JobStatus.DO_PRZEGLADU, Job.analyzed_at <= deadline)
+        )
+    )
+    db.rollback()
+    expired = 0
+    for job_id in candidates:
+        job = _lock_job(db, job_id)
+        if job is None or job.status != JobStatus.DO_PRZEGLADU:
+            db.rollback()
+            continue
+        jobs.expire_unreviewed(job)
+        audit.record(
+            db, Action.JOB_EXPIRED, user_id=None, ip=None, object_type="job", object_id=job.id
+        )
+        db.commit()
+        expired += 1
+    return expired
 
 
 def _shred_expired(db: Session, vault: Vault) -> int:
@@ -90,8 +117,11 @@ def _shred_expired(db: Session, vault: Vault) -> int:
 
 
 def sweep(db: Session, vault: Vault, *, orphan_min_age_s: float = ORPHAN_MIN_AGE_S) -> SweepReport:
-    """Jeden przebieg harmonogramu: usuwanie danych po terminie i sprzątanie."""
+    """Jeden przebieg harmonogramu: wygaszanie zadań bez przeglądu, usuwanie danych, sprzątanie."""
+    expired_reviews = _expire_unreviewed(db)
     shredded = _shred_expired(db, vault)
     orphans_removed = vault.sweep_orphans(min_age_s=orphan_min_age_s)
     db.rollback()
-    return SweepReport(shredded=shredded, orphans_removed=orphans_removed)
+    return SweepReport(
+        expired_reviews=expired_reviews, shredded=shredded, orphans_removed=orphans_removed
+    )

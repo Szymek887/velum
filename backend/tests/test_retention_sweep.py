@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app import jobs, retention
 from app.crypto.keys import KeyProvider
 from app.models import AuditLog, Job, JobStatus, Role, VaultEntry
-from app.retention import SweepReport, sweep
+from app.retention import REVIEW_TIMEOUT, SweepReport, sweep
 from app.vault.service import Vault
 from tests.factories import make_job, make_user
 
@@ -77,7 +77,7 @@ def test_data_kept_until_7_day_retention_ends(db, vault, owner, frozen_clock, tm
     job = _approved_job(db, vault, owner, retention_s=604_800)
 
     frozen_clock.advance(timedelta(days=6, hours=23))
-    assert sweep(db, vault) == SweepReport(shredded=0, orphans_removed=0)
+    assert sweep(db, vault) == SweepReport(expired_reviews=0, shredded=0, orphans_removed=0)
     assert _job_dir(tmp_path, job).exists()
 
     frozen_clock.advance(timedelta(hours=1, seconds=30))
@@ -85,6 +85,29 @@ def test_data_kept_until_7_day_retention_ends(db, vault, owner, frozen_clock, tm
     db.expire_all()
     assert db.get(VaultEntry, job.id) is None
     assert not _job_dir(tmp_path, job).exists()
+
+
+def test_unreviewed_job_expires_after_7_days(db, vault, owner, frozen_clock, tmp_path):
+    # T-30: zadanie bez przeglądu przez 7 dni wygasa, a jego dane są usuwane.
+    job = _job_in_review(db, vault, owner, retention_s=604_800)
+
+    frozen_clock.advance(REVIEW_TIMEOUT - timedelta(seconds=1))
+    assert sweep(db, vault).expired_reviews == 0
+    db.expire_all()
+    assert db.get(Job, job.id).status == JobStatus.DO_PRZEGLADU
+
+    frozen_clock.advance(timedelta(seconds=31))
+    report = sweep(db, vault)
+
+    assert (report.expired_reviews, report.shredded) == (1, 1)
+    db.expire_all()
+    assert db.get(Job, job.id).status == JobStatus.WYGASLE
+    assert db.get(VaultEntry, job.id) is None
+    assert not _job_dir(tmp_path, job).exists()
+    [expired] = _audit(db, "job.expired")
+    assert expired.object_id == str(job.id)
+    [shredded] = _audit(db, "vault.shredded")
+    assert shredded.details == {"reason": "review_timeout"}
 
 
 def test_purge_hooks_run_before_shredding(db, vault, owner, frozen_clock, monkeypatch):
@@ -100,6 +123,20 @@ def test_purge_hooks_run_before_shredding(db, vault, owner, frozen_clock, monkey
     sweep(db, vault)
 
     assert calls == [(job.id, True)]
+
+
+def test_sweep_is_idempotent(db, vault, owner, frozen_clock):
+    _approved_job(db, vault, owner, retention_s=5)
+    _job_in_review(db, vault, owner, retention_s=5)
+    frozen_clock.advance(REVIEW_TIMEOUT + timedelta(seconds=30))
+
+    first = sweep(db, vault)
+    audit_count = len(list(db.scalars(select(AuditLog))))
+    second = sweep(db, vault)
+
+    assert (first.expired_reviews, first.shredded) == (1, 2)
+    assert second == SweepReport(expired_reviews=0, shredded=0, orphans_removed=0)
+    assert len(list(db.scalars(select(AuditLog)))) == audit_count
 
 
 def test_deletions_are_audited_without_personal_data(db, vault, owner, frozen_clock):
