@@ -45,7 +45,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: cp .env.example .env
+      - name: Przygotuj .env
+        run: |
+          cp .env.example .env
+          key=$(python3 -c "import base64, secrets; print(base64.b64encode(secrets.token_bytes(32)).decode())")
+          sed -i "s|^VELUM_SECRET_KEY=.*|VELUM_SECRET_KEY=${key}|" .env
       - run: docker compose config -q
       - run: docker compose -f docker-compose.yml -f docker-compose.gpu.yml config -q
       - run: docker compose build
