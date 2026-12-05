@@ -18,6 +18,9 @@ class Action(StrEnum):
     USER_CREATED = "user.created"
     USER_UPDATED = "user.updated"
     USER_TOTP_RESET = "user.totp_reset"
+    SETTINGS_UPDATED = "settings.updated"
+    JOB_EXPIRED = "job.expired"
+    VAULT_SHREDDED = "vault.shredded"
 
 
 def record(

@@ -3,7 +3,7 @@
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
-from app.api import audit, auth, users
+from app.api import audit, auth, settings, users
 from app.config import get_settings
 from app.health import check_database, check_redis
 
@@ -40,6 +40,7 @@ def create_app() -> FastAPI:
     app.include_router(auth.router)
     app.include_router(users.router)
     app.include_router(audit.router)
+    app.include_router(settings.router)
 
     return app
 
