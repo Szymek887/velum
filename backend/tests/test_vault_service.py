@@ -1,5 +1,6 @@
 import io
 import os
+import shutil
 
 import pytest
 from cryptography.exceptions import InvalidTag
@@ -137,6 +138,75 @@ def test_open_original_before_write_raises_not_found(db, vault, owner):
 
     with pytest.raises(VaultNotFoundError):
         vault.open_original(job.id)
+
+
+def test_shred_makes_data_unrecoverable(db, vault, owner, tmp_path):
+    job = _job_with_vault(db, vault, owner)
+    vault.write_original(job.id, io.BytesIO(b"oryginal"))
+    vault.write_blob(job.id, "audio", io.BytesIO(b"posredni"))
+    db.commit()
+
+    assert vault.shred(job.id) is True
+
+    db.expire_all()
+    assert db.get(VaultEntry, job.id) is None
+    assert not (tmp_path / "vault" / str(job.id)).exists()
+    with pytest.raises(VaultNotFoundError):
+        vault.open_original(job.id)
+    with pytest.raises(VaultNotFoundError):
+        vault.read_blob(job.id, "audio")
+
+
+def test_shred_without_entry_returns_false(db, vault, owner):
+    job = make_job(db, owner=owner)
+
+    assert vault.shred(job.id) is False
+
+
+def test_shred_removes_key_even_if_file_deletion_fails(db, vault, owner, tmp_path, monkeypatch):
+    job = _job_with_vault(db, vault, owner)
+    vault.write_original(job.id, io.BytesIO(b"oryginal"))
+    db.commit()
+    job_dir = tmp_path / "vault" / str(job.id)
+
+    def failing_rmtree(*args, **kwargs):
+        raise OSError("dysk niedostępny")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(shutil, "rmtree", failing_rmtree)
+        assert vault.shred(job.id) is True
+
+    db.expire_all()
+    assert db.get(VaultEntry, job.id) is None
+    assert job_dir.exists()
+
+    assert vault.sweep_orphans(min_age_s=0) == 1
+    assert not job_dir.exists()
+
+
+def test_sweep_orphans_keeps_directories_with_entry(db, vault, owner, tmp_path):
+    job = _job_with_vault(db, vault, owner)
+    vault.write_original(job.id, io.BytesIO(b"oryginal"))
+    db.commit()
+
+    assert vault.sweep_orphans(min_age_s=0) == 0
+    assert (tmp_path / "vault" / str(job.id) / "original.enc").exists()
+
+
+def test_sweep_orphans_spares_recent_directories(db, vault, owner, tmp_path):
+    # Wpis sejfu może być jeszcze niezatwierdzony w innej transakcji (zapis w toku).
+    job = _job_with_vault(db, vault, owner)
+    vault.write_original(job.id, io.BytesIO(b"oryginal"))
+    db.commit()
+    db.delete(db.get(VaultEntry, job.id))
+    db.commit()
+
+    assert vault.sweep_orphans() == 0
+    assert (tmp_path / "vault" / str(job.id)).exists()
+
+
+def test_sweep_orphans_without_vault_directory(vault):
+    assert vault.sweep_orphans(min_age_s=0) == 0
 
 
 def test_no_plaintext_temp_files(db, vault, owner, tmp_path):

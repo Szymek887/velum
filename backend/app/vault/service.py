@@ -2,15 +2,20 @@
 
 Każde zadanie ma własny losowy klucz, przechowywany w ``VaultEntry`` tylko w postaci
 opakowanej kluczem wyprowadzonym z klucza głównego. Pliki leżą w ``root/vault/<job_id>/``.
+Usunięcie wpisu niszczy klucz, więc pliki stają się nieczytelne (crypto-shredding).
 """
 
+import logging
 import os
 import re
+import shutil
+import time
 import uuid
 from collections.abc import Iterator
 from pathlib import Path
 from typing import BinaryIO
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -18,8 +23,13 @@ from app.crypto.keys import KeyProvider, get_key_provider
 from app.models import Job, VaultEntry
 from app.vault.stream import aad_for, decrypt_stream, encrypt_stream
 
+logger = logging.getLogger(__name__)
+
 ORIGINAL_NAME = "original"
 BLOB_NAME = re.compile(r"[a-z0-9_-]{1,64}")
+# Katalog bez wpisu sejfu może należeć do zadania, którego wpis nie jest jeszcze
+# zatwierdzony w innej transakcji. Sprzątamy tylko katalogi starsze niż ten wiek.
+ORPHAN_MIN_AGE_S = 3600
 
 
 class VaultNotFoundError(LookupError):
@@ -122,6 +132,54 @@ class Vault:
         _validate_blob_name(name)
         entry = self._entry(job_id)
         return self._read(entry, self._blob_path(job_id, name), aad_for(job_id, f"blob:{name}"))
+
+    def shred(self, job_id: uuid.UUID) -> bool:
+        """Niszczy klucz zadania (``commit``), potem usuwa pliki. ``False``, gdy sejfu nie było."""
+        entry = self.db.get(VaultEntry, job_id)
+        if entry is None:
+            return False
+        self.db.delete(entry)
+        self.db.commit()
+        self._remove_dir(self._job_dir(job_id))
+        return True
+
+    def _remove_dir(self, path: Path) -> bool:
+        try:
+            shutil.rmtree(path)
+        except FileNotFoundError:
+            return False
+        except OSError:
+            # Klucz już nie istnieje, więc pliki są nieczytelne; posprząta je sweep_orphans.
+            logger.exception("Nie udało się usunąć katalogu sejfu %s", path.name)
+            return False
+        return True
+
+    def sweep_orphans(self, min_age_s: float = ORPHAN_MIN_AGE_S) -> int:
+        """Usuwa katalogi zadań bez wpisu sejfu. Zwraca liczbę usuniętych katalogów."""
+        vault_dir = self.root / "vault"
+        if not vault_dir.is_dir():
+            return 0
+        candidates: dict[uuid.UUID, Path] = {}
+        now = time.time()
+        for path in vault_dir.iterdir():
+            try:
+                job_id = uuid.UUID(path.name)
+            except ValueError:
+                continue
+            if path.is_dir() and now - path.stat().st_mtime >= min_age_s:
+                candidates[job_id] = path
+        if not candidates:
+            return 0
+        existing = set(
+            self.db.scalars(
+                select(VaultEntry.job_id).where(VaultEntry.job_id.in_(list(candidates)))
+            )
+        )
+        removed = 0
+        for job_id, path in candidates.items():
+            if job_id not in existing and self._remove_dir(path):
+                removed += 1
+        return removed
 
 
 def get_vault(db: Session) -> Vault:
