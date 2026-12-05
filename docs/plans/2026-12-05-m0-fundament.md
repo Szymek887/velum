@@ -32,7 +32,7 @@
 
 ---
 
-### Zadanie 1: higiena repozytorium
+### Task 1: higiena repozytorium
 
 **Pliki:**
 - Utwórz: `.gitattributes`, `.gitignore`, `.editorconfig`
@@ -43,7 +43,7 @@
 - [ ] **Krok 4:** `git add --renormalize .` i weryfikacja: `git ls-files --eol` pokazuje `i/lf` dla wszystkich plików.
 - [ ] **Krok 5:** trzy osobne commity: `chore: dodaj .gitattributes z końcami linii LF`, `chore: dodaj .gitignore`, `chore: dodaj .editorconfig`.
 
-### Zadanie 2: workspace Pythona i pakiet silnika
+### Task 2: workspace Pythona i pakiet silnika
 
 **Pliki:**
 - Utwórz: `pyproject.toml` (root), `.python-version`, `engine/pyproject.toml`, `engine/velum_engine/__init__.py`, `engine/tests/test_package.py`
@@ -65,7 +65,7 @@ def test_package_exposes_version():
 - [ ] **Krok 5:** `uv sync` i `uv run pytest engine` → PASS; `uv run ruff check .` → brak błędów.
 - [ ] **Krok 6:** commity: `build: dodaj workspace uv i konfigurację ruff/pytest`, `feat(engine): dodaj szkielet pakietu velum_engine` (z `uv.lock`).
 
-### Zadanie 3: backend FastAPI z kontrolą zdrowia
+### Task 3: backend FastAPI z kontrolą zdrowia
 
 **Pliki:**
 - Utwórz: `backend/pyproject.toml`, `backend/app/__init__.py`, `backend/app/config.py`, `backend/app/health.py`, `backend/app/main.py`, `backend/tests/test_health.py`
@@ -89,7 +89,7 @@ def test_package_exposes_version():
 - [ ] **Krok 4:** `uv run pytest backend` → PASS, `uv run ruff check .` czysto.
 - [ ] **Krok 5:** commity: `feat(backend): dodaj konfigurację aplikacji`, `feat(backend): dodaj sprawdzanie bazy i Redis`, `feat(backend): dodaj endpointy /api/health`.
 
-### Zadanie 4: worker Celery
+### Task 4: worker Celery
 
 **Pliki:**
 - Utwórz: `backend/app/worker.py`, `backend/tests/test_worker.py`
@@ -103,7 +103,7 @@ def test_package_exposes_version():
 - [ ] **Krok 4:** test → PASS.
 - [ ] **Krok 5:** commit: `feat(backend): dodaj worker Celery z zadaniem ping`.
 
-### Zadanie 5: szkielet frontendu
+### Task 5: szkielet frontendu
 
 **Pliki:**
 - Utwórz: `frontend/` (szablon `npm create vite@latest frontend -- --template react-ts`), `frontend/src/App.tsx`, `frontend/src/App.test.tsx`, `frontend/vitest.config.ts` (lub sekcja `test` w `vite.config.ts`), `frontend/src/test/setup.ts`
@@ -118,7 +118,7 @@ def test_package_exposes_version():
 - [ ] **Krok 5:** `npm test`, `npm run lint`, `npm run build` → wszystko przechodzi.
 - [ ] **Krok 6:** commity: `test(frontend): dodaj konfigurację Vitest`, `feat(frontend): dodaj stronę startową po polsku`.
 
-### Zadanie 6: obrazy Dockera, Caddy i docker-compose
+### Task 6: obrazy Dockera, Caddy i docker-compose
 
 **Pliki:**
 - Utwórz: `deploy/backend.Dockerfile`, `deploy/web.Dockerfile`, `deploy/Caddyfile`, `docker-compose.yml`, `.env.example`
@@ -159,7 +159,7 @@ def test_package_exposes_version():
   - `docker compose exec worker celery -A app.worker inspect ping` → `pong`.
 - [ ] **Krok 7:** commity: `build: dodaj obraz backendu i workera`, `build: dodaj obraz web z Caddy i TLS 1.3`, `build: dodaj docker-compose dla całego systemu`, `chore: dodaj .env.example`.
 
-### Zadanie 7: opcjonalne GPU
+### Task 7: opcjonalne GPU
 
 **Pliki:**
 - Utwórz: `docker-compose.gpu.yml`
@@ -168,7 +168,7 @@ def test_package_exposes_version():
 - [ ] **Krok 2:** weryfikacja (bez GPU da się sprawdzić tylko poprawność): `docker compose -f docker-compose.yml -f docker-compose.gpu.yml config -q` → kod 0.
 - [ ] **Krok 3:** commit: `build: dodaj opcjonalną konfigurację GPU`.
 
-### Zadanie 8: CI w GitHub Actions
+### Task 8: CI w GitHub Actions
 
 **Pliki:**
 - Utwórz: `.github/workflows/ci.yml`
@@ -180,7 +180,7 @@ def test_package_exposes_version():
 - [ ] **Krok 2:** weryfikacja lokalna poleceń z kroku 1; po wypchnięciu gałęzi CI na GitHubie zielone.
 - [ ] **Krok 3:** commit: `ci: dodaj workflow z lintem, testami i budowaniem obrazów`.
 
-### Zadanie 9: instrukcja uruchomienia
+### Task 9: instrukcja uruchomienia
 
 **Pliki:**
 - Zmień: `README.md`
