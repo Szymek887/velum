@@ -30,6 +30,9 @@ extend-exclude = ["docs"]
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
 
+[tool.ruff.lint.isort]
+known-first-party = ["app", "velum_engine"]
+
 [tool.pytest.ini_options]
 testpaths = ["backend/tests", "engine/tests"]
 addopts = "--import-mode=importlib"
