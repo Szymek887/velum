@@ -175,6 +175,15 @@ def test_sweep_removes_orphan_directories(db, vault, tmp_path):
     assert not orphan.exists()
 
 
+def test_beat_schedules_sweep_every_30_seconds():
+    from app.worker import celery_app
+
+    entry = celery_app.conf.beat_schedule["retention-sweep"]
+    assert entry["task"] == "velum.retention.sweep"
+    assert entry["schedule"] == 30.0
+    assert "app.tasks" in celery_app.conf.include
+
+
 def test_concurrent_sweeps_do_not_double_process(db, vault, owner, frozen_clock, tmp_path):
     job = _approved_job(db, vault, owner, retention_s=5)
     frozen_clock.advance(timedelta(seconds=30))
@@ -190,3 +199,18 @@ def test_concurrent_sweeps_do_not_double_process(db, vault, owner, frozen_clock,
         other.close()
 
     assert sweep(db, vault).shredded == 1
+
+
+def test_retention_sweep_task_runs_sweep(db, owner, frozen_clock, tmp_path, monkeypatch):
+    import app.tasks
+
+    job = _approved_job(db, Vault(db, KEYS, tmp_path), owner, retention_s=5)
+    frozen_clock.advance(timedelta(seconds=30))
+    monkeypatch.setattr(app.tasks, "get_engine", lambda: db.get_bind())
+    monkeypatch.setattr(app.tasks, "get_vault", lambda session: Vault(session, KEYS, tmp_path))
+
+    result = app.tasks.retention_sweep.apply().get()
+
+    assert result == {"expired_reviews": 0, "shredded": 1, "orphans_removed": 0}
+    db.expire_all()
+    assert db.get(VaultEntry, job.id) is None

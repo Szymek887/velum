@@ -15,6 +15,11 @@ celery_app.conf.update(
     # Po tym czasie niepotwierdzone zadanie wraca do kolejki. Musi przekraczać czas
     # najdłuższego zadania (plik 30 min 4K na CPU), inaczej zadanie wykona się dwa razy.
     broker_transport_options={"visibility_timeout": 6 * 60 * 60},
+    include=["app.tasks"],
+    # Usuwanie danych po upływie retencji co 30 s (WF-37, NF-14).
+    beat_schedule={
+        "retention-sweep": {"task": "velum.retention.sweep", "schedule": 30.0},
+    },
 )
 
 
