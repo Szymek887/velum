@@ -82,13 +82,23 @@ def register_failure(db: Session, user: User, ip: str | None) -> None:
 
 
 def complete_login(
-    db: Session, store: SessionStore, response: Response, user: User, old_token: str, ip: str | None
+    db: Session,
+    store: SessionStore,
+    response: Response,
+    user: User,
+    old_token: str,
+    ip: str | None,
+    *,
+    end_other_sessions: bool = False,
 ) -> dict[str, str]:
     """Zamyka logowanie: nowy token pełnej sesji (ochrona przed fiksacją sesji)."""
     user.failed_attempts = 0
     audit.record(db, Action.LOGIN_SUCCESS, user_id=user.id, ip=ip)
     db.commit()
-    store.destroy(old_token)
+    if end_other_sessions:
+        store.destroy_all_for_user(user.id)
+    else:
+        store.destroy(old_token)
     set_session_cookie(response, store.create(user.id, Stage.FULL))
     return {"login": user.login, "role": user.role.value}
 
@@ -225,10 +235,12 @@ def change_password(
     audit.record(db, Action.PASSWORD_CHANGED, user_id=user.id, ip=ip)
     db.commit()
     step = next_step(user)
-    if step == "totp":
-        # TOTP już skonfigurowany: dalej zwykły drugi etap logowania.
-        store.destroy(token)
-        set_session_cookie(response, store.create(user.id, Stage.TOTP))
+    # Zmiana hasła kończy wszystkie sesje konta (także ewentualną sesję intruza);
+    # bieżąca dostaje nowy token. Przy skonfigurowanym TOTP dalej zwykły drugi etap.
+    store.destroy_all_for_user(user.id)
+    set_session_cookie(
+        response, store.create(user.id, Stage.TOTP if step == "totp" else Stage.SETUP)
+    )
     return {"next": step}
 
 
@@ -279,4 +291,5 @@ def confirm_totp(
     user.totp_confirmed = True
     user.totp_last_step = step
     audit.record(db, Action.TOTP_CONFIGURED, user_id=user.id, ip=ip)
-    return complete_login(db, store, response, user, token, ip)
+    # Nowy drugi składnik: pozostałe sesje konta (np. rozpoczęte przed konfiguracją) są kończone.
+    return complete_login(db, store, response, user, token, ip, end_other_sessions=True)

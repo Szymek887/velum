@@ -121,3 +121,32 @@ def test_totp_secret_is_stored_encrypted(client, db):
     db.expire_all()
     stored = db.scalars(select(User.totp_secret).where(User.login == "nowy")).one()
     assert secret.encode() not in stored
+
+
+def test_password_change_ends_other_setup_sessions(client, db):
+    from fastapi.testclient import TestClient
+
+    _first_login_user(db)
+    attacker = TestClient(client.app, base_url="https://testserver")
+    attacker.post("/api/auth/login", json={"login": "nowy", "password": PASSWORD})
+    _login(client)
+
+    _change_password(client)
+
+    assert attacker.post("/api/auth/totp/setup").status_code == 401
+    assert client.post("/api/auth/totp/setup").status_code == 200
+
+
+def test_totp_confirmation_ends_other_sessions(client, db):
+    from fastapi.testclient import TestClient
+
+    _first_login_user(db)
+    _login(client)
+    _change_password(client)
+    other = TestClient(client.app, base_url="https://testserver")
+    other.post("/api/auth/login", json={"login": "nowy", "password": NEW_PASSWORD})
+    secret = client.post("/api/auth/totp/setup").json()["secret"]
+
+    client.post("/api/auth/totp/confirm", json={"code": pyotp.TOTP(secret).now()})
+
+    assert other.post("/api/auth/totp/setup").status_code == 401
