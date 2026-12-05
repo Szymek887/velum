@@ -13,9 +13,27 @@ Projekt zespołowy z Inżynierii Oprogramowania (AGH). Aplikacja działa w cało
 ## Uruchomienie
 
 ```bash
-cp .env.example .env      # ustaw własne hasło do bazy w .env
+cp .env.example .env      # ustaw własne hasło do bazy i klucz VELUM_SECRET_KEY w .env
 docker compose up -d --build
 ```
+
+Klucz `VELUM_SECRET_KEY` (32 losowe bajty w base64) generuje polecenie:
+
+```bash
+python -c "import base64, secrets; print(base64.b64encode(secrets.token_bytes(32)).decode())"
+```
+
+Nie zmieniaj klucza po pierwszym uruchomieniu: zaszyfrowanych nim danych (np. sekretów 2FA) nie da się potem odczytać.
+
+Hasło bazy (`POSTGRES_PASSWORD`) jest ustawiane tylko przy pierwszym starcie, gdy wolumen bazy jest pusty. Późniejsza zmiana w `.env` wymaga zmiany hasła w samej bazie (`ALTER USER`) albo usunięcia danych poleceniem `docker compose down -v`.
+
+Migracje bazy uruchamiają się automatycznie przy starcie backendu. Pierwsze konto administratora:
+
+```bash
+docker compose exec backend python -m app.cli create-admin admin
+```
+
+Polecenie wypisuje hasło tymczasowe. Przy pierwszym logowaniu trzeba je zmienić i skonfigurować kod 2FA w aplikacji uwierzytelniającej (np. Google Authenticator, Aegis).
 
 Aplikacja jest dostępna pod adresem https://localhost. Certyfikat wystawia wewnętrzne CA Caddy, więc przeglądarka pokaże ostrzeżenie, dopóki nie zaufasz temu CA. Zapytania HTTP są przekierowywane na HTTPS (tylko TLS 1.3).
 
