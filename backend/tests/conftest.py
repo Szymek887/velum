@@ -1,4 +1,6 @@
+import base64
 import os
+import tempfile
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -10,6 +12,13 @@ import pytest
 os.environ.setdefault("VELUM_DATABASE_URL", "postgresql+psycopg://velum:velum@127.0.0.1:5432/velum")
 os.environ.setdefault("VELUM_REDIS_URL", "redis://127.0.0.1:6379/0")
 os.environ.setdefault("VELUM_SECRET_KEY", "dGVzdG93eS1rbHVjei0zMi1iYWp0eS0xMjM0NTY3ODk=")
+
+# Klucz główny i katalog danych w katalogu tymczasowym, poza repozytorium.
+_TEST_DIR = Path(tempfile.mkdtemp(prefix="velum-test-"))
+_MASTER_KEY_FILE = _TEST_DIR / "master.key"
+_MASTER_KEY_FILE.write_text(base64.b64encode(b"testowy-klucz-glowny-32-bajty-12").decode())
+os.environ.setdefault("VELUM_MASTER_KEY_FILE", str(_MASTER_KEY_FILE))
+os.environ.setdefault("VELUM_DATA_DIR", str(_TEST_DIR / "data"))
 
 import redis as redis_lib  # noqa: E402
 import sqlalchemy  # noqa: E402
