@@ -18,6 +18,7 @@ from alembic.config import Config  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
 
 import app.clock  # noqa: E402
+import app.models  # noqa: E402, F401
 from app.db import Base  # noqa: E402
 
 ALEMBIC_INI = Path(__file__).resolve().parents[1] / "alembic.ini"

@@ -5,6 +5,7 @@ from logging.config import fileConfig
 from alembic import context
 from sqlalchemy import create_engine, pool
 
+import app.models  # noqa: F401  (rejestruje tabele w metadanych)
 from app.config import get_settings
 from app.db import Base
 
