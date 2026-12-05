@@ -103,10 +103,10 @@ def complete_login(
     return {"login": user.login, "role": user.role.value}
 
 
-@router.post("/login", response_model=None)
+@router.post("/login")
 def login(
     body: LoginRequest, request: Request, response: Response, db: DbSession, store: Store
-) -> dict[str, NextStep] | JSONResponse:
+) -> dict[str, NextStep]:
     ip = client_ip(request)
     user = db.scalars(
         select(User).where(User.login == body.login.strip().lower()).with_for_update()
@@ -117,10 +117,12 @@ def login(
         audit.record(db, Action.LOGIN_FAILED, user_id=None, ip=ip)
         db.commit()
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, INVALID_CREDENTIALS)
-    if is_locked(user):
-        db.rollback()
-        return locked_response(user)
     password_ok = passwords.verify_password(user.password_hash, body.password)
+    if is_locked(user):
+        # Ta sama odpowiedź co przy złym haśle: blokada nie zdradza, że konto istnieje.
+        audit.record(db, Action.LOGIN_FAILED, user_id=user.id, ip=ip, details={"reason": "locked"})
+        db.commit()
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, INVALID_CREDENTIALS)
     if not user.active:
         audit.record(db, Action.LOGIN_FAILED, user_id=user.id, ip=ip)
         db.commit()
