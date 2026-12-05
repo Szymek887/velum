@@ -12,6 +12,7 @@ dist/
 
 # Konfiguracja lokalna i sekrety
 .env
+secrets/
 
 # Dane lokalne (nagrania, sejf, wyniki)
 data/

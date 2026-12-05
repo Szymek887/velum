@@ -3,7 +3,11 @@ name: velum
 x-backend-env: &backend-env
   VELUM_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-velum}:${POSTGRES_PASSWORD:?Ustaw POSTGRES_PASSWORD w pliku .env}@db:5432/${POSTGRES_DB:-velum}
   VELUM_REDIS_URL: redis://redis:6379/0
-  VELUM_SECRET_KEY: ${VELUM_SECRET_KEY:?Ustaw VELUM_SECRET_KEY w pliku .env}
+  # Klucz główny jako Docker secret, poza wolumenem danych (NF-10).
+  VELUM_MASTER_KEY_FILE: /run/secrets/velum_master_key
+  VELUM_DATA_DIR: /data
+  # Adres aplikacji w przeglądarce (ochrona przed CSRF).
+  VELUM_PUBLIC_ORIGIN: https://${VELUM_DOMAIN:-localhost}
 
 services:
   db:
@@ -41,6 +45,10 @@ services:
     image: velum-backend:dev
     restart: unless-stopped
     environment: *backend-env
+    secrets:
+      - velum_master_key
+    volumes:
+      - velum-data:/data
     depends_on:
       db:
         condition: service_healthy
@@ -66,6 +74,10 @@ services:
     # Czas na łagodne zakończenie bieżących zadań przy zatrzymaniu.
     stop_grace_period: 60s
     environment: *backend-env
+    secrets:
+      - velum_master_key
+    volumes:
+      - velum-data:/data
     depends_on:
       db:
         condition: service_healthy
@@ -93,3 +105,9 @@ volumes:
   db-data:
   redis-data:
   caddy-data:
+  # Sejf oryginałów i dane pośrednie zadań (tylko w postaci zaszyfrowanej).
+  velum-data:
+
+secrets:
+  velum_master_key:
+    file: ./secrets/master.key
