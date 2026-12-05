@@ -84,6 +84,19 @@ services:
       redis:
         condition: service_healthy
 
+  scheduler:
+    # Celery beat: co 30 s zleca workerowi usuwanie danych po upływie retencji (WF-37).
+    # Tylko wysyła zadania, więc nie potrzebuje klucza głównego ani wolumenu danych.
+    image: velum-backend:dev
+    pull_policy: never
+    restart: unless-stopped
+    command:
+      ["celery", "-A", "app.worker", "beat", "--loglevel=info", "--schedule", "/tmp/celerybeat-schedule"]
+    environment: *backend-env
+    depends_on:
+      redis:
+        condition: service_healthy
+
   web:
     build:
       context: .
