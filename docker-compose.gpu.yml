@@ -1,0 +1,13 @@
+# Włączenie GPU NVIDIA dla workera (wymaga NVIDIA Container Toolkit).
+# Użycie: docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build
+services:
+  worker:
+    environment:
+      VELUM_DEVICE: cuda
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

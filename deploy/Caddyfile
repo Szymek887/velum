@@ -1,0 +1,16 @@
+{$VELUM_DOMAIN:localhost} {
+	tls {
+		issuer internal
+		protocols tls1.3
+	}
+
+	handle /api/* {
+		reverse_proxy backend:8000
+	}
+
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}
