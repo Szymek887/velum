@@ -10,6 +10,9 @@ class Settings(BaseSettings):
 
     database_url: str
     redis_url: str
+    # Klucz AES-256 (base64 z 32 bajtów) do szyfrowania pól, np. sekretów TOTP.
+    secret_key: str
+    enable_docs: bool = False
 
 
 @lru_cache
