@@ -37,7 +37,7 @@ def _user(db, role: Role, active: bool = True) -> User:
 
 def _get(client, token: str | None):
     if token is not None:
-        client.cookies.set(COOKIE_NAME, token, domain="testserver", path="/api")
+        client.cookies.set(COOKIE_NAME, token)
     return client.get("/api/admin-only")
 
 
