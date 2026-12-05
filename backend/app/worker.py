@@ -12,6 +12,9 @@ celery_app.conf.update(
     task_acks_late=True,
     task_reject_on_worker_lost=True,
     worker_prefetch_multiplier=1,
+    # Po tym czasie niepotwierdzone zadanie wraca do kolejki. Musi przekraczać czas
+    # najdłuższego zadania (plik 30 min 4K na CPU), inaczej zadanie wykona się dwa razy.
+    broker_transport_options={"visibility_timeout": 6 * 60 * 60},
 )
 
 
