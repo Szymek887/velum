@@ -2,6 +2,7 @@
 
 from app.models.audit import AuditLog
 from app.models.job import RETENTION_MAX_S, RETENTION_MIN_S, Job, JobStatus, JobType
+from app.models.settings import SystemSettings
 from app.models.user import Role, User
 from app.models.vault import VaultEntry
 
@@ -13,6 +14,7 @@ __all__ = [
     "JobStatus",
     "JobType",
     "Role",
+    "SystemSettings",
     "User",
     "VaultEntry",
 ]
