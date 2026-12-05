@@ -28,6 +28,8 @@ from sqlalchemy.orm import Session  # noqa: E402
 import app.clock  # noqa: E402
 import app.models  # noqa: E402, F401
 from app.db import Base  # noqa: E402
+from app.models import SystemSettings  # noqa: E402
+from app.models.settings import DEFAULT_MAX_RETENTION_S, DEFAULT_RETENTION_S  # noqa: E402
 
 ALEMBIC_INI = Path(__file__).resolve().parents[1] / "alembic.ini"
 
@@ -69,6 +71,15 @@ def db(_engine: sqlalchemy.Engine) -> Iterator[Session]:
         with _engine.begin() as connection:
             # TRUNCATE nie uruchamia wyzwalaczy wierszowych, więc czyści też dziennik audytu.
             connection.exec_driver_sql(f"TRUNCATE {tables} RESTART IDENTITY CASCADE")
+            # Wiersz ustawień wstawia migracja; po TRUNCATE trzeba go odtworzyć.
+            connection.execute(
+                sqlalchemy.insert(SystemSettings).values(
+                    id=1,
+                    default_retention_s=DEFAULT_RETENTION_S,
+                    max_retention_s=DEFAULT_MAX_RETENTION_S,
+                    updated_at=sqlalchemy.func.now(),
+                )
+            )
     session = Session(bind=_engine, expire_on_commit=False)
     yield session
     session.rollback()
