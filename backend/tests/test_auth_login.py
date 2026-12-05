@@ -1,10 +1,10 @@
 from datetime import timedelta
 
 from sqlalchemy import select
-from tests.factories import PASSWORD, log_in, make_user, totp_code
 
 from app.models import AuditLog, Role
 from app.sessions import COOKIE_NAME
+from tests.factories import PASSWORD, log_in, make_user, totp_code
 
 
 def _login(client, login="jan", password=PASSWORD):
