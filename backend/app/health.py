@@ -1,6 +1,7 @@
 """Sprawdzanie dostępności zależności (baza danych, Redis) dla kontroli gotowości."""
 
 import logging
+import math
 
 import redis
 from sqlalchemy import create_engine, text
@@ -10,7 +11,7 @@ logger = logging.getLogger(__name__)
 
 def check_database(url: str, timeout_s: float = 2.0) -> bool:
     """Zwraca True, gdy baza odpowiada na SELECT 1; nigdy nie rzuca wyjątku."""
-    engine = create_engine(url, connect_args={"connect_timeout": max(1, round(timeout_s))})
+    engine = create_engine(url, connect_args={"connect_timeout": max(2, math.ceil(timeout_s))})
     try:
         with engine.connect() as connection:
             connection.execute(text("SELECT 1"))
