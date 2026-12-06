@@ -23,6 +23,7 @@ class Action(StrEnum):
     VAULT_SHREDDED = "vault.shredded"
     UPLOAD_CREATED = "upload.created"
     UPLOAD_REJECTED = "upload.rejected"
+    JOB_CREATED = "job.created"
 
 
 def record(
