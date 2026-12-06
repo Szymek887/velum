@@ -150,3 +150,15 @@ def test_failed_render_leaves_no_result_file(db, vault, owner, tmp_path):
     assert db.get(ResultFile, job.id) is None
     results = tmp_path / "results" / str(job.id)
     assert not results.exists() or not any(results.iterdir())
+
+
+def test_redelivered_render_of_running_attempt_is_ignored(db, vault, owner, tmp_path):
+    job = _approved(db, vault, owner)
+    job.status = JobStatus.EKSPORT
+    db.commit()
+
+    processing.run_render(db, vault, job.id, 2)
+
+    db.expire_all()
+    assert db.get(Job, job.id).status == JobStatus.EKSPORT
+    assert not (tmp_path / "results").exists()

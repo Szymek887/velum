@@ -193,3 +193,30 @@ def test_requeued_analysis_replaces_partial_results(db, vault, owner):
     processing.run_analysis(db, vault, job.id, 2, analyzers=_analyzers(OneFace()))
 
     assert db.scalar(select(func.count()).select_from(Track)) == 1
+
+
+def test_redelivered_message_of_running_attempt_is_ignored(db, vault, owner, frozen_clock):
+    # Celery ponawia wiadomość po zabiciu procesu albo po visibility_timeout. Ta sama próba
+    # nie może ruszyć drugi raz ani odświeżyć heartbeatu: inaczej plik zabijający workera
+    # krążyłby bez końca, a watchdog nigdy by nie policzył prób.
+    job = _job(db, vault, owner, status=JobStatus.ANALIZA)
+    job.heartbeat_at = frozen_clock.now - timedelta(minutes=4)
+    db.commit()
+
+    processing.run_analysis(db, vault, job.id, 1, analyzers=_analyzers())
+
+    db.expire_all()
+    job = db.get(Job, job.id)
+    assert job.status == JobStatus.ANALIZA
+    assert job.heartbeat_at == frozen_clock.now - timedelta(minutes=4)
+    assert _audit(db, "job.analyzed") == []
+
+
+def test_late_failure_of_duplicate_does_not_break_finished_job(db, vault, owner):
+    job = _job(db, vault, owner, status=JobStatus.DO_PRZEGLADU)
+
+    processing.fail(db, job.id, 1, "analysis")
+
+    db.expire_all()
+    assert db.get(Job, job.id).status == JobStatus.DO_PRZEGLADU
+    assert _audit(db, "job.failed") == []

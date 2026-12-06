@@ -71,7 +71,12 @@ def _lock(db: Session, job_id: uuid.UUID) -> Job | None:
 def claim(
     db: Session, job_id: uuid.UUID, attempt: int, allowed: set[JobStatus], working: JobStatus
 ) -> Job | None:
-    """Przejmuje zadanie dla tej próby albo zwraca ``None`` (przestarzała, zły stan)."""
+    """Przejmuje zadanie dla tej próby albo zwraca ``None`` (przestarzała, zły stan).
+
+    Przyjmuje tylko zadania czekające w kolejce. Ponownie dostarczona wiadomość trwającej
+    albo przerwanej próby jest pomijana; przerwaną próbę ponawia watchdog z nowym numerem,
+    dzięki czemu każda próba jest liczona do ``job_max_attempts``.
+    """
     job = _lock(db, job_id)
     if job is None or job.attempt != attempt or job.status not in allowed:
         db.rollback()
@@ -145,7 +150,7 @@ def run_analysis(
     *,
     analyzers: Analyzers | None = None,
 ) -> None:
-    job = claim(db, job_id, attempt, {JobStatus.W_KOLEJCE, JobStatus.ANALIZA}, JobStatus.ANALIZA)
+    job = claim(db, job_id, attempt, {JobStatus.W_KOLEJCE}, JobStatus.ANALIZA)
     if job is None:
         return
     video, audio = (analyzers or ANALYZERS)()
@@ -190,7 +195,7 @@ def results_dir(root: Path, job_id: uuid.UUID) -> Path:
 
 def run_render(db: Session, vault: Vault, job_id: uuid.UUID, attempt: int) -> None:
     """Renderuje wynik zatwierdzonego zadania (WF-26); zadania niezatwierdzonego nie rusza."""
-    job = claim(db, job_id, attempt, {JobStatus.ZATWIERDZONE, JobStatus.EKSPORT}, JobStatus.EKSPORT)
+    job = claim(db, job_id, attempt, {JobStatus.ZATWIERDZONE}, JobStatus.EKSPORT)
     if job is None:
         return
     target_dir = results_dir(vault.root, job_id)
