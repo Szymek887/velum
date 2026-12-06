@@ -1,6 +1,6 @@
 """Fabryki obiektów i pomocnicze kroki logowania do testów API."""
 
-from datetime import datetime
+from typing import Any
 
 import pyotp
 from sqlalchemy.orm import Session
@@ -9,6 +9,7 @@ from app import clock
 from app.models import Job, JobStatus, JobType, Role, User
 from app.models.settings import DEFAULT_RETENTION_S
 from app.security import fields, passwords
+from velum_engine.contract import AudioCodec, Container, VideoCodec
 
 PASSWORD = "poprawne-haslo-123"
 TOTP_SECRET = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
@@ -48,10 +49,20 @@ def make_job(
     status: JobStatus = JobStatus.W_KOLEJCE,
     retention_s: int = DEFAULT_RETENTION_S,
     job_type: JobType = JobType.PLIK,
-    **times: datetime,
+    **overrides: Any,
 ) -> Job:
-    """Zadanie z podanymi znacznikami czasu (np. ``analyzed_at=...``)."""
-    job = Job(owner_id=owner.id, type=job_type, status=status, retention_s=retention_s, **times)
+    """Zadanie z materiałem MP4 1280×720; ``overrides`` nadpisuje dowolne pola (np. czasy)."""
+    values: dict[str, Any] = {
+        "source": "nagranie.mp4",
+        "container": Container.MP4,
+        "video_codec": VideoCodec.H264,
+        "audio_codec": AudioCodec.AAC,
+        "width": 1280,
+        "height": 720,
+        "duration_s": 10,
+        **overrides,
+    }
+    job = Job(owner_id=owner.id, type=job_type, status=status, retention_s=retention_s, **values)
     db.add(job)
     db.commit()
     return job
