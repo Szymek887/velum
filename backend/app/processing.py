@@ -37,6 +37,8 @@ logger = logging.getLogger(__name__)
 
 PROGRESS_INTERVAL = timedelta(seconds=2)
 RESULT_TZ = ZoneInfo("Europe/Warsaw")
+# Długość nazwy wyniku podawanej użytkownikowi (kolumna ResultFile.filename).
+RESULT_NAME_MAX = 255
 FAILURE_MESSAGE = "Błąd przetwarzania materiału"
 GAVE_UP_MESSAGE = "Przetwarzanie przerwane po kolejnych awariach"
 
@@ -120,13 +122,14 @@ class ProgressWriter:
 _WORKING = (JobStatus.ANALIZA, JobStatus.EKSPORT)
 
 
-def fail(db: Session, job_id: uuid.UUID, attempt: int, stage: str) -> None:
+def fail(db: Session, job_id: uuid.UUID, attempt: int, stage: str) -> bool:
+    """Oznacza błąd aktualnej, trwającej próby; zwraca, czy ją oznaczono."""
     db.rollback()
     job = _lock(db, job_id)
     # Błąd tylko dla aktualnej, wciąż trwającej próby: duplikat nie psuje skończonego zadania.
     if job is None or job.attempt != attempt or job.status not in _WORKING:
         db.rollback()
-        return
+        return False
     jobs.mark_failed(job)
     job.error = FAILURE_MESSAGE
     job.eta_s = None
@@ -140,6 +143,7 @@ def fail(db: Session, job_id: uuid.UUID, attempt: int, stage: str) -> None:
         details={"stage": stage},
     )
     db.commit()
+    return True
 
 
 def run_analysis(
@@ -185,8 +189,9 @@ def run_analysis(
 
 def result_filename(source: str, info: MediaInfo, moment: datetime) -> str:
     """Nazwa wyniku ``<nazwa>_anon_<RRRRMMDD>.<rozszerzenie>`` (rozdz. 7.3), data w Warszawie."""
-    stem = PurePath(source).stem or "material"
-    return f"{stem}_anon_{moment.astimezone(RESULT_TZ):%Y%m%d}.{EXTENSIONS[info.container]}"
+    suffix = f"_anon_{moment.astimezone(RESULT_TZ):%Y%m%d}.{EXTENSIONS[info.container]}"
+    stem = (PurePath(source).stem or "material")[: RESULT_NAME_MAX - len(suffix)]
+    return stem + suffix
 
 
 def results_dir(root: Path, job_id: uuid.UUID) -> Path:
@@ -206,7 +211,9 @@ def run_render(db: Session, vault: Vault, job_id: uuid.UUID, attempt: int) -> No
         db.rollback()
         # Pozostałości po przerwanej próbie nie mogą trafić do wyniku.
         shutil.rmtree(target_dir, ignore_errors=True)
-        dst = target_dir / filename
+        # Na dysku stała nazwa: nazwa dla użytkownika trafia tylko do Content-Disposition,
+        # więc długość ani znaki nazwy źródła nie mogą zepsuć zapisu.
+        dst = target_dir / f"result.{EXTENSIONS[info.container]}"
         with vault.original_reader(job_id) as reader:
             render(
                 reader,
@@ -242,8 +249,9 @@ def run_render(db: Session, vault: Vault, job_id: uuid.UUID, attempt: int) -> No
         logger.info("Próba %s zadania %s jest nieaktualna", attempt, job_id)
     except Exception:
         logger.exception("Render zadania %s nie powiódł się", job_id)
-        shutil.rmtree(target_dir, ignore_errors=True)
-        fail(db, job_id, attempt, "render")
+        # Katalog należy do aktualnej próby: przestarzała nie może skasować nowszego wyniku.
+        if fail(db, job_id, attempt, "render"):
+            shutil.rmtree(target_dir, ignore_errors=True)
 
 
 # Stan, w którym zadanie wraca do kolejki po awarii, i etap do ponownego zlecenia.

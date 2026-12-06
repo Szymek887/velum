@@ -4,7 +4,8 @@ from datetime import timedelta
 import av
 import numpy as np
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
+from sqlalchemy.orm import Session
 
 from app import analysis_store, processing
 from app.crypto.keys import KeyProvider
@@ -162,3 +163,41 @@ def test_redelivered_render_of_running_attempt_is_ignored(db, vault, owner, tmp_
     db.expire_all()
     assert db.get(Job, job.id).status == JobStatus.EKSPORT
     assert not (tmp_path / "results").exists()
+
+
+def test_long_source_name_still_renders(db, vault, owner, tmp_path, frozen_clock):
+    # Nazwa źródła może mieć 255 znaków; polskie litery zajmują po 2 bajty w nazwie pliku.
+    job = _approved(db, vault, owner)
+    job.source = "ż" * 251 + ".mp4"
+    db.commit()
+
+    processing.run_render(db, vault, job.id, 2)
+
+    db.expire_all()
+    assert db.get(Job, job.id).status == JobStatus.GOTOWE
+    result = db.get(ResultFile, job.id)
+    assert len(result.filename) <= 255
+    assert result.filename.endswith("_anon_20261205.mp4")
+    assert (tmp_path / result.path).name == "result.mp4"
+
+
+def test_stale_failed_render_keeps_newer_result(db, vault, owner, tmp_path, _engine, monkeypatch):
+    job = _approved(db, vault, owner)
+    newer = tmp_path / "results" / str(job.id) / "result.mp4"
+
+    def render_overtaken(source, info, tracks, style, dst, **kwargs):
+        # W trakcie tej próby watchdog zlecił nową, która zdążyła zapisać wynik.
+        newer.parent.mkdir(parents=True, exist_ok=True)
+        newer.write_bytes(b"wynik nowszej proby")
+        with Session(_engine) as other:
+            other.execute(update(Job).where(Job.id == job.id).values(attempt=3))
+            other.commit()
+        raise RuntimeError("awaria starej próby")
+
+    monkeypatch.setattr(processing, "render", render_overtaken)
+
+    processing.run_render(db, vault, job.id, 2)
+
+    assert newer.read_bytes() == b"wynik nowszej proby"
+    db.expire_all()
+    assert db.get(Job, job.id).status == JobStatus.EKSPORT
