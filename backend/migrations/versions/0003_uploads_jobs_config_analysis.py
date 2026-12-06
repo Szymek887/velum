@@ -69,14 +69,16 @@ def upgrade() -> None:
     op.add_column("jobs", sa.Column("heartbeat_at", sa.DateTime(timezone=True), nullable=True))
     op.create_index("ix_jobs_batch_id", "jobs", ["batch_id"])
     op.create_check_constraint(
-        "ck_jobs_categories_not_empty", "jobs", "cardinality(categories) >= 1"
+        op.f("ck_jobs_categories_not_empty"), "jobs", "cardinality(categories) >= 1"
     )
     op.create_check_constraint(
-        "ck_jobs_categories_known",
+        op.f("ck_jobs_categories_known"),
         "jobs",
         "categories <@ ARRAY['twarze', 'tekst', 'glos']::varchar[]",
     )
-    op.create_check_constraint("ck_jobs_progress_range", "jobs", "progress >= 0 AND progress <= 1")
+    op.create_check_constraint(
+        op.f("ck_jobs_progress_range"), "jobs", "progress >= 0 AND progress <= 1"
+    )
 
     op.create_table(
         "uploads",
@@ -93,10 +95,10 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(
             ["owner_id"], ["users.id"], name="fk_uploads_owner_id_users", ondelete="CASCADE"
         ),
-        sa.CheckConstraint("size_bytes >= 1", name="ck_uploads_size_positive"),
+        sa.CheckConstraint("size_bytes >= 1", name=op.f("ck_uploads_size_positive")),
         sa.CheckConstraint(
             "received_bytes >= 0 AND received_bytes <= size_bytes",
-            name="ck_uploads_received_range",
+            name=op.f("ck_uploads_received_range"),
         ),
     )
     op.create_index("ix_uploads_owner_id", "uploads", ["owner_id"])
@@ -133,7 +135,7 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(
             ["job_id"], ["jobs.id"], name="fk_speech_segments_job_id_jobs", ondelete="CASCADE"
         ),
-        sa.CheckConstraint("start_ms <= end_ms", name="ck_speech_segments_time_order"),
+        sa.CheckConstraint("start_ms <= end_ms", name=op.f("ck_speech_segments_time_order")),
     )
     op.create_index("ix_speech_segments_job_id", "speech_segments", ["job_id"])
 
@@ -168,7 +170,7 @@ def downgrade() -> None:
         "ck_jobs_categories_known",
         "ck_jobs_categories_not_empty",
     ):
-        op.drop_constraint(name, "jobs", type_="check")
+        op.drop_constraint(op.f(name), "jobs", type_="check")
     op.drop_index("ix_jobs_batch_id", table_name="jobs")
     for column in (
         "heartbeat_at",
