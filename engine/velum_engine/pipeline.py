@@ -135,6 +135,9 @@ def render(
     progress(1.0)
 
 
+_COLOUR_PROPERTIES = ("color_primaries", "color_trc", "colorspace", "color_range")
+
+
 def _render(inp, out, info, tracks, style, preset, report) -> None:
     in_video = _video_stream(inp) if info.video_codec != VideoCodec.BRAK else None
     in_audio = inp.streams.audio[0] if inp.streams.audio else None
@@ -152,6 +155,9 @@ def _render(inp, out, info, tracks, style, preset, report) -> None:
         # Ta sama podstawa czasu co wejście: pts klatek bez zaokrągleń (zmienne fps).
         out_video.time_base = in_video.time_base
         out_video.codec_context.time_base = in_video.time_base
+        # Barwy jak w źródle (np. HDR BT.2020/HLG z iPhone'a, pełny zakres z telefonu).
+        for name in _COLOUR_PROPERTIES:
+            setattr(out_video.codec_context, name, getattr(in_video.codec_context, name))
         if info.video_codec == VideoCodec.H265:
             out_video.codec_tag = "hvc1"
         if info.rotation:

@@ -170,6 +170,45 @@ def test_render_keeps_10_bit_hevc(tmp_path):
     assert probe(open(_render(src, tmp_path), "rb")).bit_depth == 10
 
 
+def _colour(path) -> tuple[int, int, int, int]:
+    with av.open(str(path)) as c:
+        cc = c.streams.video[0].codec_context
+        return cc.color_primaries, cc.color_trc, cc.colorspace, cc.color_range
+
+
+def _tagged_source(encoder: str, pix_fmt: str, fmt: str, tags: dict[str, int], options=None):
+    buf = io.BytesIO()
+    with av.open(buf, "w", format=fmt) as out:
+        stream = out.add_stream(encoder, rate=25, options=options or {})
+        stream.width, stream.height, stream.pix_fmt = 1280, 720, pix_fmt
+        for name, value in tags.items():
+            setattr(stream.codec_context, name, value)
+        if encoder == "libx265":
+            stream.codec_tag = "hvc1"
+        for i in range(3):
+            frame = av.VideoFrame.from_ndarray(np.zeros((720, 1280, 3), np.uint8), format="rgb24")
+            frame = frame.reformat(format=pix_fmt)
+            frame.pts = i
+            out.mux(stream.encode(frame))
+        out.mux(stream.encode())
+    buf.seek(0)
+    return buf
+
+
+def test_render_keeps_hdr_colour_tags(tmp_path):
+    # iPhone „HDR video”: HEVC 10-bit BT.2020 HLG. Bez znaczników odtwarzacz pokaże
+    # wyblakłe kolory.
+    tags = {"color_primaries": 9, "color_trc": 18, "colorspace": 9}
+    x265 = "log-level=error:colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc"
+    src = _tagged_source("libx265", "yuv420p10le", "mov", tags, {"x265-params": x265})
+    assert _colour(_render(src, tmp_path))[:3] == (9, 18, 9)
+
+
+def test_render_keeps_full_colour_range(tmp_path):
+    src = _tagged_source("libx264", "yuv420p", "mp4", {"color_range": 2})
+    assert _colour(_render(src, tmp_path))[3] == 2
+
+
 def test_failed_render_leaves_no_partial_file(tmp_path):
     src = _media(frames=50)
     info = probe(src)
