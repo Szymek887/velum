@@ -9,7 +9,7 @@ from datetime import timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import audit, clock, jobs
+from app import analysis_store, audit, clock, jobs
 from app.audit import Action
 from app.models import RETENTION_MIN_S, Job, JobStatus, SystemSettings, VaultEntry
 from app.vault.service import ORPHAN_MIN_AGE_S, Vault
@@ -20,9 +20,9 @@ logger = logging.getLogger(__name__)
 REVIEW_TIMEOUT = timedelta(days=7)
 SWEEP_INTERVAL_S = 30
 
-# Funkcje usuwające dane pośrednie zadania z bazy, wywoływane przed zniszczeniem klucza.
-# M4 dopisze ścieżki obiektów (Track), M5 transkrypcję (SpeechSegment).
-PURGE_HOOKS: list[Callable[[Session, uuid.UUID], None]] = []
+# Funkcje usuwające dane pośrednie zadania z bazy, wywoływane przed zniszczeniem klucza:
+# ścieżki obiektów (Track) i transkrypcja (SpeechSegment), rozdz. 7.2.
+PURGE_HOOKS: list[Callable[[Session, uuid.UUID], None]] = [analysis_store.purge]
 
 
 @dataclass(frozen=True)
