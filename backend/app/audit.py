@@ -21,6 +21,8 @@ class Action(StrEnum):
     SETTINGS_UPDATED = "settings.updated"
     JOB_EXPIRED = "job.expired"
     VAULT_SHREDDED = "vault.shredded"
+    UPLOAD_CREATED = "upload.created"
+    UPLOAD_REJECTED = "upload.rejected"
 
 
 def record(
