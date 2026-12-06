@@ -30,6 +30,12 @@ def analyze_job(job_id: str, attempt: int) -> None:
         processing.run_analysis(db, get_vault(db), uuid.UUID(job_id), attempt)
 
 
+@celery_app.task(name="velum.jobs.render")
+def render_job(job_id: str, attempt: int) -> None:
+    with Session(get_engine(), expire_on_commit=False) as db:
+        processing.run_render(db, get_vault(db), uuid.UUID(job_id), attempt)
+
+
 @celery_app.task(name="velum.maintenance.watchdog")
 def watchdog() -> int:
     with Session(get_engine(), expire_on_commit=False) as db:

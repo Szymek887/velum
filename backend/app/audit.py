@@ -26,6 +26,10 @@ class Action(StrEnum):
     JOB_CREATED = "job.created"
     JOB_ANALYZED = "job.analyzed"
     JOB_FAILED = "job.failed"
+    JOB_APPROVED = "job.approved"
+    JOB_REJECTED = "job.rejected"
+    JOB_EXPORTED = "job.exported"
+    RESULT_DELETED = "result.deleted"
 
 
 def record(

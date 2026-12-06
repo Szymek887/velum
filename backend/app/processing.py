@@ -7,9 +7,12 @@ zamarł, np. po zabiciu workera.
 """
 
 import logging
+import shutil
 import uuid
 from collections.abc import Callable
 from datetime import datetime, timedelta
+from pathlib import Path, PurePath
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
@@ -17,7 +20,7 @@ from sqlalchemy.orm import Session
 from app import analysis_store, audit, clock, jobs
 from app.audit import Action
 from app.config import get_settings
-from app.models import Job, JobStatus
+from app.models import Job, JobStatus, ResultFile
 from app.vault.service import Vault
 from app.worker import celery_app
 from velum_engine.analyzers import (
@@ -27,11 +30,13 @@ from velum_engine.analyzers import (
     VideoAnalyzer,
 )
 from velum_engine.contract import MediaInfo
-from velum_engine.pipeline import analyze
+from velum_engine.media import EXTENSIONS
+from velum_engine.pipeline import analyze, render
 
 logger = logging.getLogger(__name__)
 
 PROGRESS_INTERVAL = timedelta(seconds=2)
+RESULT_TZ = ZoneInfo("Europe/Warsaw")
 FAILURE_MESSAGE = "Błąd przetwarzania materiału"
 GAVE_UP_MESSAGE = "Przetwarzanie przerwane po kolejnych awariach"
 
@@ -167,6 +172,69 @@ def run_analysis(
     except Exception:
         logger.exception("Analiza zadania %s nie powiodła się", job_id)
         fail(db, job_id, attempt, "analysis")
+
+
+def result_filename(source: str, info: MediaInfo, moment: datetime) -> str:
+    """Nazwa wyniku ``<nazwa>_anon_<RRRRMMDD>.<rozszerzenie>`` (rozdz. 7.3), data w Warszawie."""
+    stem = PurePath(source).stem or "material"
+    return f"{stem}_anon_{moment.astimezone(RESULT_TZ):%Y%m%d}.{EXTENSIONS[info.container]}"
+
+
+def results_dir(root: Path, job_id: uuid.UUID) -> Path:
+    return root / "results" / str(job_id)
+
+
+def run_render(db: Session, vault: Vault, job_id: uuid.UUID, attempt: int) -> None:
+    """Renderuje wynik zatwierdzonego zadania (WF-26); zadania niezatwierdzonego nie rusza."""
+    job = claim(db, job_id, attempt, {JobStatus.ZATWIERDZONE, JobStatus.EKSPORT}, JobStatus.EKSPORT)
+    if job is None:
+        return
+    target_dir = results_dir(vault.root, job_id)
+    try:
+        info = MediaInfo.from_json(job.media)
+        filename = result_filename(job.source, info, clock.utcnow())
+        tracks = analysis_store.load_tracks(db, vault, job_id)
+        db.rollback()
+        # Pozostałości po przerwanej próbie nie mogą trafić do wyniku.
+        shutil.rmtree(target_dir, ignore_errors=True)
+        dst = target_dir / filename
+        with vault.original_reader(job_id) as reader:
+            render(
+                reader,
+                info,
+                tracks,
+                job.mask_style,
+                dst,
+                preset=get_settings().encoder_preset,
+                progress=ProgressWriter(db, job_id, attempt),
+            )
+        job = _lock(db, job_id)
+        if job is None or job.attempt != attempt:
+            raise Superseded()
+        db.merge(
+            ResultFile(
+                job_id=job_id,
+                path=dst.relative_to(vault.root).as_posix(),
+                filename=filename,
+                container=info.container,
+                video_codec=info.video_codec,
+                audio_codec=info.audio_codec,
+                size_bytes=dst.stat().st_size,
+            )
+        )
+        job.status = JobStatus.GOTOWE
+        job.progress, job.eta_s, job.heartbeat_at = 1.0, None, clock.utcnow()
+        audit.record(
+            db, Action.JOB_EXPORTED, user_id=None, ip=None, object_type="job", object_id=job_id
+        )
+        db.commit()
+    except Superseded:
+        db.rollback()
+        logger.info("Próba %s zadania %s jest nieaktualna", attempt, job_id)
+    except Exception:
+        logger.exception("Render zadania %s nie powiódł się", job_id)
+        shutil.rmtree(target_dir, ignore_errors=True)
+        fail(db, job_id, attempt, "render")
 
 
 # Stan, w którym zadanie wraca do kolejki po awarii, i etap do ponownego zlecenia.
