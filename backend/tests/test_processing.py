@@ -154,7 +154,9 @@ def test_watchdog_requeues_stale_analysis(db, vault, owner, frozen_clock):
     assert requeued == [(stale.id, 2, "analysis")]
     db.expire_all()
     stale = db.get(Job, stale.id)
-    assert (stale.status, stale.attempt, stale.heartbeat_at) == (JobStatus.W_KOLEJCE, 2, None)
+    # heartbeat_at oznacza teraz chwilę ponownego zlecenia (I3).
+    assert (stale.status, stale.attempt) == (JobStatus.W_KOLEJCE, 2)
+    assert stale.heartbeat_at == frozen_clock.now
     assert db.get(Job, fresh.id).attempt == 1
 
 
@@ -173,7 +175,8 @@ def test_watchdog_gives_up_after_max_attempts(db, vault, owner, frozen_clock):
 
 
 def test_watchdog_ignores_queued_jobs(db, vault, owner, frozen_clock):
-    job = _job(db, vault, owner, created_at=frozen_clock.now - timedelta(hours=1))
+    # Pół godziny w kolejce za długimi analizami to normalna sytuacja.
+    job = _job(db, vault, owner, created_at=frozen_clock.now - timedelta(minutes=30))
 
     assert processing.watchdog(db, frozen_clock.now) == []
     db.expire_all()
@@ -220,3 +223,25 @@ def test_late_failure_of_duplicate_does_not_break_finished_job(db, vault, owner)
     db.expire_all()
     assert db.get(Job, job.id).status == JobStatus.DO_PRZEGLADU
     assert _audit(db, "job.failed") == []
+
+
+def test_watchdog_reenqueues_job_lost_before_reaching_queue(db, vault, owner, frozen_clock):
+    # Wysłanie do Redis nie powiodło się po commicie: zadanie czekałoby bez końca.
+    job = _job(db, vault, owner, created_at=frozen_clock.now - timedelta(hours=2))
+
+    assert processing.watchdog(db, frozen_clock.now) == [(job.id, 1, "analysis")]
+    # Następne ponowienie dopiero po kolejnej godzinie, a nie co minutę.
+    frozen_clock.advance(timedelta(minutes=30))
+    assert processing.watchdog(db, frozen_clock.now) == []
+    frozen_clock.advance(timedelta(minutes=31))
+    assert processing.watchdog(db, frozen_clock.now) == [(job.id, 1, "analysis")]
+    db.expire_all()
+    assert db.get(Job, job.id).status == JobStatus.W_KOLEJCE
+
+
+def test_watchdog_reenqueues_lost_render(db, vault, owner, frozen_clock):
+    job = _job(db, vault, owner, status=JobStatus.ZATWIERDZONE, attempt=2)
+    job.approved_at = frozen_clock.now - timedelta(hours=2)
+    db.commit()
+
+    assert processing.watchdog(db, frozen_clock.now) == [(job.id, 2, "render")]

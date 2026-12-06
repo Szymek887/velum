@@ -26,6 +26,8 @@ class Settings(BaseSettings):
     # Ponawianie zadań przerwanych awarią workera (NF-19) i jakość kodowania wyniku.
     job_stale_s: int = 300
     job_max_attempts: int = 3
+    # Po takim czasie oczekiwania zlecenie uznaje się za zagubione i wysyła ponownie.
+    job_requeue_s: int = 3600
     encoder_preset: str = "fast"
 
     @field_validator("upload_chunk_bytes")

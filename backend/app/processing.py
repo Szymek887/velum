@@ -14,7 +14,7 @@ from datetime import datetime, timedelta
 from pathlib import Path, PurePath
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app import analysis_store, audit, clock, jobs
@@ -251,14 +251,16 @@ _REQUEUE = {
     JobStatus.ANALIZA: (JobStatus.W_KOLEJCE, "analysis"),
     JobStatus.EKSPORT: (JobStatus.ZATWIERDZONE, "render"),
 }
+_STAGE = {JobStatus.W_KOLEJCE: "analysis", JobStatus.ZATWIERDZONE: "render"}
 
 
-def watchdog(db: Session, now: datetime) -> list[tuple[uuid.UUID, int, str]]:
-    """Ponawia zadania z zamarłym heartbeatem (NF-19); zwraca, co trzeba zakolejkować.
+def _lock_skip(db: Session, job_id: uuid.UUID) -> Job | None:
+    query = select(Job).where(Job.id == job_id).with_for_update(skip_locked=True)
+    return db.scalars(query).one_or_none()
 
-    Zadań czekających w kolejce (``w_kolejce``, ``zatwierdzone``) nie rusza: mogą legalnie
-    czekać za długimi analizami.
-    """
+
+def _requeue_stale(db: Session, now: datetime) -> list[tuple[uuid.UUID, int, str]]:
+    """Zadania przerwane awarią workera: nowa próba albo błąd po przekroczeniu limitu."""
     settings = get_settings()
     deadline = now - timedelta(seconds=settings.job_stale_s)
     candidates = list(
@@ -269,17 +271,15 @@ def watchdog(db: Session, now: datetime) -> list[tuple[uuid.UUID, int, str]]:
     db.rollback()
     requeue: list[tuple[uuid.UUID, int, str]] = []
     for job_id in candidates:
-        job = db.scalars(
-            select(Job).where(Job.id == job_id).with_for_update(skip_locked=True)
-        ).one_or_none()
+        job = _lock_skip(db, job_id)
         if job is None or job.status not in _REQUEUE or job.heartbeat_at > deadline:
             db.rollback()
             continue
         waiting, stage = _REQUEUE[job.status]
         job.attempt += 1
-        job.heartbeat_at = None
         if job.attempt > settings.job_max_attempts:
             jobs.mark_failed(job)
+            job.heartbeat_at = None
             job.error = GAVE_UP_MESSAGE
             audit.record(
                 db,
@@ -292,6 +292,39 @@ def watchdog(db: Session, now: datetime) -> list[tuple[uuid.UUID, int, str]]:
             )
         else:
             job.status = waiting
+            # W stanie oczekiwania heartbeat_at to chwila ostatniego zlecenia.
+            job.heartbeat_at = now
             requeue.append((job.id, job.attempt, stage))
         db.commit()
     return requeue
+
+
+def _reenqueue_lost(db: Session, now: datetime) -> list[tuple[uuid.UUID, int, str]]:
+    """Zadania czekające podejrzanie długo, np. gdy wysłanie do Redis zawiodło po commicie.
+
+    Zlecenie jest ponawiane z tym samym numerem próby; jeśli pierwsza wiadomość jednak
+    dotrze, druga zostanie pominięta przy przejęciu zadania.
+    """
+    deadline = now - timedelta(seconds=get_settings().job_requeue_s)
+    since = func.coalesce(Job.heartbeat_at, Job.approved_at, Job.created_at)
+    candidates = list(
+        db.scalars(select(Job.id).where(Job.status.in_(list(_STAGE)), since <= deadline))
+    )
+    db.rollback()
+    requeue: list[tuple[uuid.UUID, int, str]] = []
+    for job_id in candidates:
+        job = _lock_skip(db, job_id)
+        if job is None or job.status not in _STAGE:
+            db.rollback()
+            continue
+        job.heartbeat_at = now
+        requeue.append((job.id, job.attempt, _STAGE[job.status]))
+        db.commit()
+    return requeue
+
+
+def watchdog(db: Session, now: datetime) -> list[tuple[uuid.UUID, int, str]]:
+    """Ponawia zadania z zamarłym heartbeatem (NF-19) i zagubione zlecenia; zwraca, co
+    trzeba zakolejkować. Zadania czekające krócej niż ``job_requeue_s`` nie są ruszane:
+    mogą legalnie stać w kolejce za długimi analizami."""
+    return _requeue_stale(db, now) + _reenqueue_lost(db, now)
