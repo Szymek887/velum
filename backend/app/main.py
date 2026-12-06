@@ -3,20 +3,24 @@
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
-from app.api import audit, auth, users
+from app.api import audit, auth, settings, users
 from app.config import get_settings
 from app.health import check_database, check_redis
+from app.security.origin import OriginCheckMiddleware
 
 
 def create_app() -> FastAPI:
     # Dokumentacja API tylko na żądanie (VELUM_ENABLE_DOCS=true), nie w produkcji.
-    docs = get_settings().enable_docs
+    config = get_settings()
+    docs = config.enable_docs
     app = FastAPI(
         title="Velum",
         docs_url="/api/docs" if docs else None,
         redoc_url=None,
         openapi_url="/api/openapi.json" if docs else None,
     )
+    # Ochrona przed CSRF: zmiany stanu tylko z adresu aplikacji.
+    app.add_middleware(OriginCheckMiddleware, allowed_origin=config.public_origin)
 
     @app.get("/api/health")
     def liveness() -> dict[str, str]:
@@ -40,6 +44,7 @@ def create_app() -> FastAPI:
     app.include_router(auth.router)
     app.include_router(users.router)
     app.include_router(audit.router)
+    app.include_router(settings.router)
 
     return app
 

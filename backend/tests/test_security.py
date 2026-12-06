@@ -105,22 +105,25 @@ def test_totp_new_secret_is_valid_base32():
     assert len(base64.b32decode(totp.new_secret())) >= 20
 
 
+CONTEXT = "users.totp_secret:1"
+
+
 def test_field_encryption_roundtrip():
     from app.security import fields
 
-    assert fields.decrypt(fields.encrypt("tajny-sekret")) == "tajny-sekret"
+    assert fields.decrypt(fields.encrypt("tajny-sekret", CONTEXT), CONTEXT) == "tajny-sekret"
 
 
 def test_field_encryption_uses_random_nonce():
     from app.security import fields
 
-    assert fields.encrypt("tajny-sekret") != fields.encrypt("tajny-sekret")
+    assert fields.encrypt("tajny-sekret", CONTEXT) != fields.encrypt("tajny-sekret", CONTEXT)
 
 
 def test_field_encryption_does_not_contain_plaintext():
     from app.security import fields
 
-    assert b"tajny-sekret" not in fields.encrypt("tajny-sekret")
+    assert b"tajny-sekret" not in fields.encrypt("tajny-sekret", CONTEXT)
 
 
 def test_field_decryption_rejects_tampered_ciphertext():
@@ -128,21 +131,40 @@ def test_field_decryption_rejects_tampered_ciphertext():
 
     from app.security import fields
 
-    token = bytearray(fields.encrypt("tajny-sekret"))
+    token = bytearray(fields.encrypt("tajny-sekret", CONTEXT))
     token[-1] ^= 0x01
 
     with pytest.raises(InvalidTag):
-        fields.decrypt(bytes(token))
+        fields.decrypt(bytes(token), CONTEXT)
 
 
-def test_field_key_must_be_32_bytes(monkeypatch):
-    from app.config import get_settings
+def test_field_ciphertext_starts_with_version_byte():
     from app.security import fields
 
-    monkeypatch.setenv("VELUM_SECRET_KEY", "a3JvdGtp")
-    get_settings.cache_clear()
-    try:
-        with pytest.raises(ValueError, match="32 bajtów"):
-            fields.encrypt("x")
-    finally:
-        get_settings.cache_clear()
+    assert fields.encrypt("tajny-sekret", CONTEXT)[:1] == b""
+
+
+def test_field_decryption_with_other_context_fails():
+    from cryptography.exceptions import InvalidTag
+
+    from app.security import fields
+
+    token = fields.encrypt("tajny-sekret", fields.totp_context(1))
+
+    with pytest.raises(InvalidTag):
+        fields.decrypt(token, fields.totp_context(2))
+
+
+def test_field_decryption_rejects_unknown_version():
+    from app.security import fields
+
+    token = b"" + fields.encrypt("tajny-sekret", CONTEXT)[1:]
+
+    with pytest.raises(ValueError, match="Nieobsługiwana wersja szyfrogramu"):
+        fields.decrypt(token, CONTEXT)
+
+
+def test_totp_context_names_column_and_row():
+    from app.security import fields
+
+    assert fields.totp_context(42) == "users.totp_secret:42"

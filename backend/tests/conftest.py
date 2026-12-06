@@ -1,4 +1,6 @@
+import base64
 import os
+import tempfile
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -9,7 +11,13 @@ import pytest
 # Moduły aplikacji (np. app.worker) czytają konfigurację przy imporcie.
 os.environ.setdefault("VELUM_DATABASE_URL", "postgresql+psycopg://velum:velum@127.0.0.1:5432/velum")
 os.environ.setdefault("VELUM_REDIS_URL", "redis://127.0.0.1:6379/0")
-os.environ.setdefault("VELUM_SECRET_KEY", "dGVzdG93eS1rbHVjei0zMi1iYWp0eS0xMjM0NTY3ODk=")
+
+# Klucz główny i katalog danych w katalogu tymczasowym, poza repozytorium.
+_TEST_DIR = Path(tempfile.mkdtemp(prefix="velum-test-"))
+_MASTER_KEY_FILE = _TEST_DIR / "master.key"
+_MASTER_KEY_FILE.write_text(base64.b64encode(b"testowy-klucz-glowny-32-bajty-12").decode())
+os.environ.setdefault("VELUM_MASTER_KEY_FILE", str(_MASTER_KEY_FILE))
+os.environ.setdefault("VELUM_DATA_DIR", str(_TEST_DIR / "data"))
 
 import redis as redis_lib  # noqa: E402
 import sqlalchemy  # noqa: E402
@@ -20,6 +28,8 @@ from sqlalchemy.orm import Session  # noqa: E402
 import app.clock  # noqa: E402
 import app.models  # noqa: E402, F401
 from app.db import Base  # noqa: E402
+from app.models import SystemSettings  # noqa: E402
+from app.models.settings import DEFAULT_MAX_RETENTION_S, DEFAULT_RETENTION_S  # noqa: E402
 
 ALEMBIC_INI = Path(__file__).resolve().parents[1] / "alembic.ini"
 
@@ -61,6 +71,15 @@ def db(_engine: sqlalchemy.Engine) -> Iterator[Session]:
         with _engine.begin() as connection:
             # TRUNCATE nie uruchamia wyzwalaczy wierszowych, więc czyści też dziennik audytu.
             connection.exec_driver_sql(f"TRUNCATE {tables} RESTART IDENTITY CASCADE")
+            # Wiersz ustawień wstawia migracja; po TRUNCATE trzeba go odtworzyć.
+            connection.execute(
+                sqlalchemy.insert(SystemSettings).values(
+                    id=1,
+                    default_retention_s=DEFAULT_RETENTION_S,
+                    max_retention_s=DEFAULT_MAX_RETENTION_S,
+                    updated_at=sqlalchemy.func.now(),
+                )
+            )
     session = Session(bind=_engine, expire_on_commit=False)
     yield session
     session.rollback()

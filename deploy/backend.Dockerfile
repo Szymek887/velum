@@ -23,7 +23,10 @@ COPY engine engine
 COPY backend backend
 RUN uv sync --frozen --no-dev --package velum-backend
 
-RUN useradd --system --uid 1000 --no-create-home velum
+# Katalog danych należy do użytkownika velum; pusty wolumen dziedziczy właściciela z obrazu.
+RUN useradd --system --uid 1000 --no-create-home velum \
+    && mkdir -p /data \
+    && chown velum /data
 USER velum
 
 ENV PATH="/srv/velum/.venv/bin:$PATH"

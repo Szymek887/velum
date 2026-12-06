@@ -1,10 +1,13 @@
 """Fabryki obiektów i pomocnicze kroki logowania do testów API."""
 
+from datetime import datetime
+
 import pyotp
 from sqlalchemy.orm import Session
 
 from app import clock
-from app.models import Role, User
+from app.models import Job, JobStatus, JobType, Role, User
+from app.models.settings import DEFAULT_RETENTION_S
 from app.security import fields, passwords
 
 PASSWORD = "poprawne-haslo-123"
@@ -25,14 +28,33 @@ def make_user(
         login=login,
         password_hash=passwords.hash_password(password),
         role=role,
-        totp_secret=fields.encrypt(totp_secret) if totp_secret else None,
         totp_confirmed=totp_secret is not None,
         must_change_password=must_change_password,
         active=active,
     )
     db.add(user)
+    # Szyfrogram sekretu jest powiązany z identyfikatorem wiersza, więc najpierw zapis.
+    db.flush()
+    if totp_secret:
+        user.totp_secret = fields.encrypt(totp_secret, fields.totp_context(user.id))
     db.commit()
     return user
+
+
+def make_job(
+    db: Session,
+    *,
+    owner: User,
+    status: JobStatus = JobStatus.W_KOLEJCE,
+    retention_s: int = DEFAULT_RETENTION_S,
+    job_type: JobType = JobType.PLIK,
+    **times: datetime,
+) -> Job:
+    """Zadanie z podanymi znacznikami czasu (np. ``analyzed_at=...``)."""
+    job = Job(owner_id=owner.id, type=job_type, status=status, retention_s=retention_s, **times)
+    db.add(job)
+    db.commit()
+    return job
 
 
 def totp_code(secret: str = TOTP_SECRET) -> str:
