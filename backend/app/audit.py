@@ -24,6 +24,8 @@ class Action(StrEnum):
     UPLOAD_CREATED = "upload.created"
     UPLOAD_REJECTED = "upload.rejected"
     JOB_CREATED = "job.created"
+    JOB_ANALYZED = "job.analyzed"
+    JOB_FAILED = "job.failed"
 
 
 def record(

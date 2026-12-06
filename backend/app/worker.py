@@ -16,9 +16,27 @@ celery_app.conf.update(
     # najdłuższego zadania (plik 30 min 4K na CPU), inaczej zadanie wykona się dwa razy.
     broker_transport_options={"visibility_timeout": 6 * 60 * 60},
     include=["app.tasks"],
-    # Usuwanie danych po upływie retencji co 30 s (WF-37, NF-14).
+    # Analiza i render (najwyżej 3 naraz) oraz zadania porządkowe mają osobne kolejki
+    # i osobne workery, żeby długie przetwarzanie nie opóźniało usuwania danych.
+    task_routes={
+        "velum.jobs.*": {"queue": "processing"},
+        "velum.retention.*": {"queue": "maintenance"},
+        "velum.maintenance.*": {"queue": "maintenance"},
+    },
     beat_schedule={
-        "retention-sweep": {"task": "velum.retention.sweep", "schedule": 30.0},
+        # Usuwanie danych po upływie retencji co 30 s (WF-37, NF-14). Zaległe zlecenia
+        # wygasają, zamiast się piętrzyć.
+        "retention-sweep": {
+            "task": "velum.retention.sweep",
+            "schedule": 30.0,
+            "options": {"expires": 25},
+        },
+        # Ponawianie zadań przerwanych awarią workera (NF-19).
+        "jobs-watchdog": {
+            "task": "velum.maintenance.watchdog",
+            "schedule": 60.0,
+            "options": {"expires": 55},
+        },
     },
 )
 

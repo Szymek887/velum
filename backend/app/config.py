@@ -23,6 +23,10 @@ class Settings(BaseSettings):
     max_upload_bytes: int = 32 * 1024**3
     upload_chunk_bytes: int = 8 * 1024**2
     max_open_uploads: int = 20
+    # Ponawianie zadań przerwanych awarią workera (NF-19) i jakość kodowania wyniku.
+    job_stale_s: int = 300
+    job_max_attempts: int = 3
+    encoder_preset: str = "fast"
 
     @field_validator("upload_chunk_bytes")
     @classmethod
