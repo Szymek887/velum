@@ -1,5 +1,6 @@
 import io
 import os
+import random
 
 import pytest
 from sqlalchemy import select
@@ -33,7 +34,7 @@ def _put(client, upload_id, offset: int, data: bytes):
 
 
 def test_upload_flow_with_resume(client, db, operator):
-    data = os.urandom(MiB) + _media()
+    data = random.Random(7).randbytes(MiB) + _media()  # stałe śmieci: wynik probe powtarzalny
     created = client.post("/api/uploads", json={"filename": "wywiad.mp4", "size": len(data)})
     assert created.status_code == 201, created.text
     body = created.json()

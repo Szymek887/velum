@@ -1,5 +1,6 @@
 import io
 import os
+import random
 import threading
 import uuid
 from datetime import timedelta
@@ -154,7 +155,7 @@ def test_complete_avi_rejects_and_shreds(uploads, owner, db, tmp_path):
 
 
 def test_complete_garbage_returns_422(uploads, owner):
-    upload = _send(uploads, owner, os.urandom(300_000))
+    upload = _send(uploads, owner, random.Random(7).randbytes(300_000))
     error = _error(lambda: uploads.complete(upload.id, owner, ip=None))
     assert error.status == 422
     assert "uszkodzony" in error.message
