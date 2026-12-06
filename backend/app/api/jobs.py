@@ -1,4 +1,4 @@
-"""Zadania: tworzenie z wgranych plików (pojedynczo lub w partii), lista i szczegóły.
+"""Zadania: tworzenie z wgranych plików, lista, szczegóły, przegląd i pobieranie wyniku.
 
 Każdy plik partii jest osobnym zadaniem; plik niepoprawny dostaje własny błąd i nie
 wstrzymuje pozostałych (WF-06, rozdz. 7.2). Parametry materiału pochodzą z walidacji pliku,
@@ -11,13 +11,15 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app import audit, processing
+from app import audit, jobs, processing
 from app.audit import Action
+from app.config import get_settings
 from app.db import get_db
 from app.deps import client_ip, require_roles
 from app.models import Job, JobStatus, JobType, ResultFile, Role, Upload, User
@@ -42,6 +44,7 @@ NOT_UPLOADED = "Plik nie został wgrany ani sprawdzony"
 MP3_VOICE_ONLY = "Dla pliku MP3 dostępna jest tylko kategoria Głos"
 UNKNOWN_REPORTER = "Nieznany profil reportera"
 NOT_FOUND = "Nie znaleziono zadania"
+RESULT_NOT_READY = "Wynik nie jest gotowy"
 
 DbSession = Annotated[Session, Depends(get_db)]
 Creator = Annotated[User, Depends(require_roles(Role.OPERATOR, Role.REDAKTOR))]
@@ -50,6 +53,10 @@ Enqueue = Callable[[uuid.UUID, int], None]
 
 def get_enqueue() -> Enqueue:
     return processing.enqueue_analysis
+
+
+def get_render_enqueue() -> Enqueue:
+    return processing.enqueue_render
 
 
 class JobCreate(BaseModel):
@@ -302,3 +309,92 @@ def list_jobs(
 @router.get("/{job_id}")
 def read_job(job_id: uuid.UUID, user: Viewer, db: DbSession) -> JobOut:
     return job_out(db, visible_job(db, job_id, user))
+
+
+Reviewer = Annotated[User, Depends(require_roles(Role.REDAKTOR))]
+
+
+def _locked_job(db: Session, job_id: uuid.UUID) -> Job:
+    job = db.scalars(select(Job).where(Job.id == job_id).with_for_update()).one_or_none()
+    if job is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, NOT_FOUND)
+    return job
+
+
+def _review(db: Session, job_id: uuid.UUID, user: User, request: Request, approve: bool) -> Job:
+    job = _locked_job(db, job_id)
+    try:
+        if approve:
+            jobs.approve(job)
+            # Nowy numer próby unieważnia ewentualne starsze zlecenia renderu.
+            job.attempt += 1
+        else:
+            jobs.reject(job)
+    except ValueError as error:
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from None
+    audit.record(
+        db,
+        Action.JOB_APPROVED if approve else Action.JOB_REJECTED,
+        user_id=user.id,
+        ip=client_ip(request),
+        object_type="job",
+        object_id=job.id,
+    )
+    db.commit()
+    return job
+
+
+@router.post("/{job_id}/approve")
+def approve_job(
+    job_id: uuid.UUID,
+    request: Request,
+    user: Reviewer,
+    db: DbSession,
+    enqueue: Annotated[Enqueue, Depends(get_render_enqueue)],
+) -> JobOut:
+    """Zatwierdzenie przez redaktora (T-02); dopiero ono pozwala wyrenderować wynik (WF-23)."""
+    job = _review(db, job_id, user, request, approve=True)
+    enqueue(job.id, job.attempt)
+    return job_out(db, job)
+
+
+@router.post("/{job_id}/reject")
+def reject_job(job_id: uuid.UUID, request: Request, user: Reviewer, db: DbSession) -> JobOut:
+    """Odrzucenie (WF-27): wynik nie powstaje."""
+    return job_out(db, _review(db, job_id, user, request, approve=False))
+
+
+def _result(db: Session, job_id: uuid.UUID, user: User) -> ResultFile:
+    job = visible_job(db, job_id, user)
+    result = db.get(ResultFile, job.id)
+    if result is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, RESULT_NOT_READY)
+    return result
+
+
+@router.get("/{job_id}/result")
+def download_result(job_id: uuid.UUID, user: Viewer, db: DbSession) -> FileResponse:
+    result = _result(db, job_id, user)
+    path = get_settings().data_dir / result.path
+    if not path.is_file():
+        raise HTTPException(status.HTTP_404_NOT_FOUND, RESULT_NOT_READY)
+    return FileResponse(path, filename=result.filename, media_type="application/octet-stream")
+
+
+@router.delete("/{job_id}/result", status_code=status.HTTP_204_NO_CONTENT)
+def delete_result(job_id: uuid.UUID, request: Request, user: Viewer, db: DbSession) -> Response:
+    result = _result(db, job_id, user)
+    path = get_settings().data_dir / result.path
+    db.delete(result)
+    audit.record(
+        db,
+        Action.RESULT_DELETED,
+        user_id=user.id,
+        ip=client_ip(request),
+        object_type="job",
+        object_id=job_id,
+    )
+    db.commit()
+    path.unlink(missing_ok=True)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
