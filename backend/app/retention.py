@@ -85,6 +85,9 @@ def _shred_expired(db: Session, vault: Vault) -> int:
             select(Job.id)
             .join(VaultEntry, VaultEntry.job_id == Job.id)
             .where(Job.expires_at <= now)
+            # Oryginał jest potrzebny do eksportu (rozdz. 7.2): zatwierdzone zadanie czeka
+            # na koniec renderu, a jego dane znikają w pierwszym przebiegu po nim.
+            .where(Job.status.not_in([JobStatus.ZATWIERDZONE, JobStatus.EKSPORT]))
         )
     )
     db.rollback()
