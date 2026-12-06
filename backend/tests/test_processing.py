@@ -1,0 +1,191 @@
+import io
+from datetime import timedelta
+
+import pytest
+from sqlalchemy import func, select, update
+from sqlalchemy.orm import Session
+
+from app import processing
+from app.crypto.keys import KeyProvider
+from app.models import AuditLog, Job, JobStatus, Role, Track
+from app.vault.service import Vault
+from tests.factories import make_job, make_user
+from velum_engine.analyzers import NullAudioAnalyzer, NullVideoAnalyzer
+from velum_engine.contract import Box, TrackCategory
+from velum_engine.contract import Track as TrackResult
+from velum_engine.media import probe
+from velum_engine.testing import make_media
+
+KEYS = KeyProvider(bytes(range(32)))
+
+
+@pytest.fixture
+def vault(db, tmp_path) -> Vault:
+    return Vault(db, KEYS, tmp_path)
+
+
+@pytest.fixture
+def owner(db):
+    return make_user(db, login="operator", role=Role.OPERATOR)
+
+
+def _job(db, vault, owner, *, frames: int = 10, attempt: int = 1, **overrides) -> Job:
+    buf = io.BytesIO()
+    make_media(buf, frames=frames)
+    buf.seek(0)
+    info = probe(buf)
+    job = make_job(db, owner=owner, attempt=attempt, media=info.to_json(), **overrides)
+    vault.create(job)
+    vault.write_original(job.id, buf)
+    db.commit()
+    return job
+
+
+def _audit(db, action: str) -> list[AuditLog]:
+    return list(db.scalars(select(AuditLog).where(AuditLog.action == action)))
+
+
+def _analyzers(video=None):
+    return lambda: (video or NullVideoAnalyzer(), NullAudioAnalyzer())
+
+
+def test_analysis_moves_job_to_review(db, vault, owner, frozen_clock):
+    job = _job(db, vault, owner)
+
+    processing.run_analysis(db, vault, job.id, 1, analyzers=_analyzers())
+
+    db.expire_all()
+    job = db.get(Job, job.id)
+    assert job.status == JobStatus.DO_PRZEGLADU
+    assert job.analyzed_at == frozen_clock.now
+    assert (job.progress, job.eta_s) == (1.0, None)
+    assert len(_audit(db, "job.analyzed")) == 1
+
+
+def test_detected_tracks_are_saved(db, vault, owner):
+    job = _job(db, vault, owner)
+
+    class OneFace(NullVideoAnalyzer):
+        def finish(self):
+            return [TrackResult(TrackCategory.TWARZ, [Box(0, 1, 2, 30, 40)], 0.8)]
+
+    processing.run_analysis(db, vault, job.id, 1, analyzers=_analyzers(OneFace()))
+
+    assert db.scalar(select(func.count()).select_from(Track)) == 1
+
+
+def test_progress_and_eta_are_reported(db, vault, owner, frozen_clock, _engine):
+    job = _job(db, vault, owner, frames=10)
+    seen: list[tuple[float, int | None]] = []
+
+    class Slow(NullVideoAnalyzer):
+        def process(self, index, rgb):
+            super().process(index, rgb)
+            if index == 5:
+                with Session(_engine) as other:
+                    row = other.get(Job, job.id)
+                    seen.append((row.progress, row.eta_s, row.status))
+            frozen_clock.advance(timedelta(seconds=3))
+
+    processing.run_analysis(db, vault, job.id, 1, analyzers=_analyzers(Slow()))
+
+    progress, eta, status = seen[0]
+    assert status == JobStatus.ANALIZA
+    assert 0 < progress < 1
+    assert eta > 0
+
+
+def test_stale_attempt_does_nothing(db, vault, owner):
+    job = _job(db, vault, owner, attempt=2)
+
+    processing.run_analysis(db, vault, job.id, 1, analyzers=_analyzers())
+
+    db.expire_all()
+    assert db.get(Job, job.id).status == JobStatus.W_KOLEJCE
+
+
+def test_superseded_during_analysis_stops_without_saving(db, vault, owner, frozen_clock, _engine):
+    job = _job(db, vault, owner, frames=10)
+
+    class Takeover(NullVideoAnalyzer):
+        def process(self, index, rgb):
+            if index == 3:
+                with Session(_engine) as other:
+                    other.execute(update(Job).where(Job.id == job.id).values(attempt=2))
+                    other.commit()
+            frozen_clock.advance(timedelta(seconds=3))
+
+        def finish(self):
+            return [TrackResult(TrackCategory.TWARZ, [Box(0, 1, 2, 30, 40)], 0.8)]
+
+    processing.run_analysis(db, vault, job.id, 1, analyzers=_analyzers(Takeover()))
+
+    db.expire_all()
+    assert db.get(Job, job.id).status == JobStatus.ANALIZA
+    assert db.scalar(select(func.count()).select_from(Track)) == 0
+    assert _audit(db, "job.analyzed") == []
+
+
+def test_failure_marks_job_as_error(db, vault, owner, tmp_path):
+    job = _job(db, vault, owner)
+    path = tmp_path / "vault" / str(job.id) / "original.enc"
+    path.write_bytes(path.read_bytes()[:200])
+
+    processing.run_analysis(db, vault, job.id, 1, analyzers=_analyzers())
+
+    db.expire_all()
+    job = db.get(Job, job.id)
+    assert job.status == JobStatus.BLAD
+    assert job.error == "Błąd przetwarzania materiału"
+    assert _audit(db, "job.failed")[0].details == {"stage": "analysis"}
+
+
+def test_watchdog_requeues_stale_analysis(db, vault, owner, frozen_clock):
+    stale = _job(db, vault, owner, status=JobStatus.ANALIZA)
+    stale.heartbeat_at = frozen_clock.now - timedelta(minutes=6)
+    fresh = _job(db, vault, owner, status=JobStatus.ANALIZA)
+    fresh.heartbeat_at = frozen_clock.now - timedelta(minutes=1)
+    db.commit()
+
+    requeued = processing.watchdog(db, frozen_clock.now)
+
+    assert requeued == [(stale.id, 2, "analysis")]
+    db.expire_all()
+    stale = db.get(Job, stale.id)
+    assert (stale.status, stale.attempt, stale.heartbeat_at) == (JobStatus.W_KOLEJCE, 2, None)
+    assert db.get(Job, fresh.id).attempt == 1
+
+
+def test_watchdog_gives_up_after_max_attempts(db, vault, owner, frozen_clock):
+    job = _job(db, vault, owner, status=JobStatus.ANALIZA, attempt=3)
+    job.heartbeat_at = frozen_clock.now - timedelta(minutes=6)
+    db.commit()
+
+    assert processing.watchdog(db, frozen_clock.now) == []
+
+    db.expire_all()
+    assert db.get(Job, job.id).status == JobStatus.BLAD
+    assert _audit(db, "job.failed")[0].details == {"stage": "analysis", "reason": "attempts"}
+
+
+def test_watchdog_ignores_queued_jobs(db, vault, owner, frozen_clock):
+    job = _job(db, vault, owner, created_at=frozen_clock.now - timedelta(hours=1))
+
+    assert processing.watchdog(db, frozen_clock.now) == []
+    db.expire_all()
+    assert db.get(Job, job.id).attempt == 1
+
+
+def test_requeued_analysis_replaces_partial_results(db, vault, owner):
+    job = _job(db, vault, owner)
+
+    class OneFace(NullVideoAnalyzer):
+        def finish(self):
+            return [TrackResult(TrackCategory.TWARZ, [Box(0, 1, 2, 30, 40)], 0.8)]
+
+    processing.run_analysis(db, vault, job.id, 1, analyzers=_analyzers(OneFace()))
+    db.execute(update(Job).where(Job.id == job.id).values(status=JobStatus.W_KOLEJCE, attempt=2))
+    db.commit()
+    processing.run_analysis(db, vault, job.id, 2, analyzers=_analyzers(OneFace()))
+
+    assert db.scalar(select(func.count()).select_from(Track)) == 1
