@@ -23,7 +23,7 @@ Polecenia są dla powłoki bash (na Windows: Git Bash lub WSL). W Windows PowerS
 
 ### Klucz główny
 
-Plik `secrets/master.key` zawiera klucz główny (32 losowe bajty w base64). Kontenery `backend` i `worker` dostają go jako Docker secret (`/run/secrets/velum_master_key`); nie trafia on do bazy ani na wolumen danych. Wyprowadzane są z niego klucze szyfrujące sekrety 2FA w bazie oraz klucze poszczególnych zadań w sejfie.
+Plik `secrets/master.key` zawiera klucz główny (32 losowe bajty w base64). Kontenery `backend`, `worker` i `maintenance` dostają go jako Docker secret (`/run/secrets/velum_master_key`); nie trafia on do bazy ani na wolumen danych. Wyprowadzane są z niego klucze szyfrujące sekrety 2FA w bazie oraz klucze poszczególnych zadań w sejfie.
 
 - **Utrata klucza oznacza utratę wszystkich oryginałów w sejfie i sekretów 2FA.** Zrób kopię zapasową pliku i przechowuj ją oddzielnie od danych.
 - Nie zmieniaj klucza po pierwszym uruchomieniu: zaszyfrowanych nim danych nie da się potem odczytać.
@@ -32,7 +32,28 @@ Plik `secrets/master.key` zawiera klucz główny (32 losowe bajty w base64). Kon
 
 ### Sejf i retencja
 
-Oryginały i dane pośrednie zadań są zapisywane na wolumenie `velum-data` wyłącznie w postaci zaszyfrowanej (AES-256-GCM, osobny klucz dla każdego zadania). Usługa `scheduler` (Celery beat) co 30 s zleca workerowi usuwanie danych, których retencja minęła, oraz wygaszanie zadań czekających na przegląd dłużej niż 7 dni. Usunięcie polega na zniszczeniu klucza zadania (crypto-shredding), a potem plików; każde trafia do dziennika audytu. Domyślną i maksymalną retencję (od 5 s do 7 dni) ustawia administrator.
+Oryginały i dane pośrednie zadań są zapisywane na wolumenie `velum-data` wyłącznie w postaci zaszyfrowanej (AES-256-GCM, osobny klucz dla każdego zadania). Usługa `scheduler` (Celery beat) co 30 s zleca workerowi `maintenance` usuwanie danych, których retencja minęła, oraz wygaszanie zadań czekających na przegląd dłużej niż 7 dni. Usunięcie polega na zniszczeniu klucza zadania (crypto-shredding), a potem plików; każde trafia do dziennika audytu. Domyślną i maksymalną retencję (od 5 s do 7 dni) ustawia administrator.
+
+### Przetwarzanie zadań
+
+Zadania Celery trafiają do dwóch kolejek obsługiwanych przez osobne kontenery:
+
+- `processing` (usługa `worker`, najwyżej 3 zadania naraz): analiza materiału i render wyniku;
+- `maintenance` (usługa `maintenance`): retencja co 30 s i watchdog co 60 s.
+
+Worker zapisuje postęp, przewidywany czas do końca i znak życia (`heartbeat_at`) najwyżej co 2 s. Gdy znak życia zadania w stanie `analiza` lub `eksport` jest starszy niż `VELUM_JOB_STALE_S` (domyślnie 300 s), na przykład po zabiciu workera, watchdog zleca je ponownie. Po trzech nieudanych próbach zadanie przechodzi w stan `blad`. Każde zlecenie ma numer próby, więc spóźniona wiadomość ze starej próby niczego nie nadpisuje. Render uruchamia wyłącznie zatwierdzenie przez redaktora; wynik trafia do `results/<id zadania>/` na wolumenie `velum-data`.
+
+### Wgrywanie materiału przez API
+
+Plik (MP4, MOV, MP3, do 30 min) jest wysyłany porcjami i szyfrowany zaraz po odebraniu każdej porcji:
+
+1. `POST /api/uploads` z `{"filename": "...", "size": <bajty>}` zwraca `id` i `chunk_bytes` (8 MiB).
+2. `PUT /api/uploads/{id}` z nagłówkiem `Upload-Offset: <przesunięcie>` i treścią porcji. Każda porcja oprócz ostatniej musi mieć długość będącą wielokrotnością 1 MiB i nie większą niż `chunk_bytes`.
+3. Po przerwaniu połączenia `GET /api/uploads/{id}` podaje `received`, czyli od którego bajtu wznowić.
+4. `POST /api/uploads/{id}/complete` sprawdza format, kodeki, rozdzielczość i długość. Plik niezgodny ze specyfikacją jest od razu usuwany, a odpowiedź 422 podaje przyczynę.
+5. `POST /api/jobs` z `{"upload_ids": [...], "categories": [...], ...}` tworzy zadania (do 10 plików w partii; każdy plik dostaje osobny wynik lub błąd).
+
+Stan zadania pokazuje `GET /api/jobs/{id}`. Redaktor zatwierdza je przez `POST /api/jobs/{id}/approve` albo odrzuca przez `POST /api/jobs/{id}/reject`. Gotowy wynik pobiera się przez `GET /api/jobs/{id}/result` (nazwa `<nazwa>_anon_<RRRRMMDD>.<rozszerzenie>`). Niedokończone wysyłki są usuwane po 24 godzinach.
 
 ### Aktualizacja z wersji M1
 
