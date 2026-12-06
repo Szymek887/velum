@@ -42,8 +42,10 @@ def watchdog() -> int:
         requeue = processing.watchdog(db, clock.utcnow())
     for job_id, attempt, stage in requeue:
         logger.warning("Ponawiam zadanie %s (%s, próba %s)", job_id, stage, attempt)
-        if stage == "analysis":
-            processing.enqueue_analysis(job_id, attempt)
-        else:
-            processing.enqueue_render(job_id, attempt)
+        enqueue = processing.enqueue_analysis if stage == "analysis" else processing.enqueue_render
+        try:
+            enqueue(job_id, attempt)
+        except Exception:
+            # Następny przebieg po job_requeue_s spróbuje ponownie.
+            logger.exception("Nie udało się zakolejkować zadania %s", job_id)
     return len(requeue)

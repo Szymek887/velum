@@ -59,6 +59,14 @@ def get_render_enqueue() -> Enqueue:
     return processing.enqueue_render
 
 
+def _send(enqueue: Enqueue, job_id: uuid.UUID, attempt: int) -> None:
+    """Zadanie jest już zapisane; gdy kolejka chwilowo nie działa, zleci je watchdog."""
+    try:
+        enqueue(job_id, attempt)
+    except Exception:
+        logger.exception("Nie udało się zakolejkować zadania %s", job_id)
+
+
 class JobCreate(BaseModel):
     upload_ids: list[uuid.UUID] = Field(min_length=1, max_length=MAX_BATCH)
     categories: list[Category] = Field(default_factory=lambda: list(Category), min_length=1)
@@ -269,7 +277,7 @@ def create_jobs(
         if result.job_id is None:
             db.rollback()
         else:
-            enqueue(result.job_id, 1)
+            _send(enqueue, result.job_id, 1)
         results.append(result)
     return BatchOut(batch_id=batch_id, results=results)
 
@@ -355,7 +363,7 @@ def approve_job(
 ) -> JobOut:
     """Zatwierdzenie przez redaktora (T-02); dopiero ono pozwala wyrenderować wynik (WF-23)."""
     job = _review(db, job_id, user, request, approve=True)
-    enqueue(job.id, job.attempt)
+    _send(enqueue, job.id, job.attempt)
     return job_out(db, job)
 
 

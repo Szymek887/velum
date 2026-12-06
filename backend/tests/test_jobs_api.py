@@ -190,3 +190,19 @@ def test_job_creation_is_audited_without_filename(client, db, operator, queued):
     entry = db.scalars(select(AuditLog).where(AuditLog.action == "job.created")).one()
     assert "wywiad" not in str(entry.details)
     assert entry.details["container"] == "mp4"
+
+
+def test_queue_outage_does_not_fail_job_creation(client, db, operator):
+    def broken(job_id, attempt):
+        raise ConnectionError("Redis niedostępny")
+
+    client.app.dependency_overrides[get_enqueue] = lambda: broken
+    first, second = _upload(client, _bytes()), _upload(client, _bytes())
+
+    response = _create(client, [first, second])
+
+    assert response.status_code == 200, response.text
+    results = response.json()["results"]
+    assert [r["job_id"] for r in results] == [first, second]
+    # Zadania czekają; watchdog zleci je ponownie.
+    assert all(db.get(Job, uuid.UUID(r["job_id"])).status == JobStatus.W_KOLEJCE for r in results)

@@ -158,3 +158,17 @@ def test_delete_result(client, db, operator, redaktor, rendered):
     assert db.get(Job, job.id) is not None
     assert len(_audit(db, "result.deleted")) == 1
     assert client.get(f"/api/jobs/{job.id}/result").status_code == 404
+
+
+def test_queue_outage_does_not_fail_approval(client, db, operator, redaktor):
+    def broken(job_id, attempt):
+        raise ConnectionError("Redis niedostępny")
+
+    client.app.dependency_overrides[get_render_enqueue] = lambda: broken
+    job = _reviewable(db, operator)
+    assert log_in(client, "redaktor").status_code == 200
+
+    response = client.post(f"/api/jobs/{job.id}/approve")
+
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "zatwierdzone"
