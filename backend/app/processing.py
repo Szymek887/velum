@@ -112,13 +112,17 @@ class ProgressWriter:
             raise Superseded()
 
 
+_WORKING = (JobStatus.ANALIZA, JobStatus.EKSPORT)
+
+
 def fail(db: Session, job_id: uuid.UUID, attempt: int, stage: str) -> None:
     db.rollback()
     job = _lock(db, job_id)
-    if job is None or job.attempt != attempt:
+    # Błąd tylko dla aktualnej, wciąż trwającej próby: duplikat nie psuje skończonego zadania.
+    if job is None or job.attempt != attempt or job.status not in _WORKING:
         db.rollback()
         return
-    job.status = JobStatus.BLAD
+    jobs.mark_failed(job)
     job.error = FAILURE_MESSAGE
     job.eta_s = None
     audit.record(
@@ -270,7 +274,7 @@ def watchdog(db: Session, now: datetime) -> list[tuple[uuid.UUID, int, str]]:
         job.attempt += 1
         job.heartbeat_at = None
         if job.attempt > settings.job_max_attempts:
-            job.status = JobStatus.BLAD
+            jobs.mark_failed(job)
             job.error = GAVE_UP_MESSAGE
             audit.record(
                 db,

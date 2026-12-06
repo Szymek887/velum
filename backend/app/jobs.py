@@ -52,6 +52,15 @@ def reject(job: Job) -> None:
     _retention_from(job, clock.utcnow())
 
 
+def mark_failed(job: Job) -> None:
+    """Błąd przetwarzania. Retencja biegnie od teraz, chyba że już biegła (po zatwierdzeniu),
+    żeby oryginał zadania, które się nie powiodło, nie został w systemie bez końca."""
+    _require(job.status in (JobStatus.ANALIZA, JobStatus.EKSPORT))
+    job.status = JobStatus.BLAD
+    if job.expires_at is None:
+        _retention_from(job, clock.utcnow())
+
+
 def end_stream(job: Job) -> None:
     _require(job.type == JobType.TRANSMISJA and job.ended_at is None)
     now = clock.utcnow()

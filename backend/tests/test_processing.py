@@ -138,6 +138,8 @@ def test_failure_marks_job_as_error(db, vault, owner, tmp_path):
     assert job.status == JobStatus.BLAD
     assert job.error == "Błąd przetwarzania materiału"
     assert _audit(db, "job.failed")[0].details == {"stage": "analysis"}
+    # Retencja biegnie od chwili błędu, więc oryginał nie zostaje na zawsze.
+    assert job.expires_at is not None
 
 
 def test_watchdog_requeues_stale_analysis(db, vault, owner, frozen_clock):
@@ -164,7 +166,9 @@ def test_watchdog_gives_up_after_max_attempts(db, vault, owner, frozen_clock):
     assert processing.watchdog(db, frozen_clock.now) == []
 
     db.expire_all()
-    assert db.get(Job, job.id).status == JobStatus.BLAD
+    failed = db.get(Job, job.id)
+    assert failed.status == JobStatus.BLAD
+    assert failed.expires_at == frozen_clock.now + timedelta(seconds=failed.retention_s)
     assert _audit(db, "job.failed")[0].details == {"stage": "analysis", "reason": "attempts"}
 
 
