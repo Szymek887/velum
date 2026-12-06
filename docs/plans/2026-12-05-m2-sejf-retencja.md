@@ -61,7 +61,7 @@
 - **Każde usunięcie danych trafia do dziennika audytu** (WF-43), bez danych osobowych.
 - **Statusy zadania (rozdz. 7.1):** `w_kolejce`, `analiza`, `do_przegladu`, `zatwierdzone`, `odrzucone`, `eksport`, `gotowe`, `blad`, `wygasle`.
 - **Typy zadania:** `plik`, `transmisja`.
-- **Komunikaty po polsku.** Ruff (`check` i `format --check`) bez błędów. Małe commity w formacie Conventional Commits na gałęzi `feat/m2-vault`. W łańcuchach poleceń zawsze `set -o pipefail`.
+- **Komunikaty po polsku.** Ruff (`check` i `format --check`) bez błędów. Małe commity w formacie Conventional Commits na gałęzi `feat/m2-sejf`. W łańcuchach poleceń zawsze `set -o pipefail`.
 
 ## Przegląd ryzyk
 
@@ -89,16 +89,16 @@
   - `app.crypto.keys.load_master_key(path: Path) -> bytes`: czyta base64, ignoruje białe znaki. Brak pliku rzuca `RuntimeError("Brak pliku klucza głównego: <ścieżka>")`.
   - `app.crypto.keys.get_key_provider() -> KeyProvider` (cache, z `Settings.master_key_file`).
 
-- [ ] **Krok 1:** testy:
+- [x] **Krok 1:** testy:
   - `test_derive_is_deterministic_and_purpose_specific`: ten sam cel daje ten sam klucz; `"fields"` ≠ `"vault-kek"`; inny `key_id` daje inny klucz.
   - `test_wrap_roundtrip`.
   - `test_unwrap_with_other_job_id_fails`: `InvalidTag`.
   - `test_master_key_must_be_32_bytes`.
   - `test_load_master_key_reads_base64_file` oraz `test_load_master_key_missing_file_raises`.
-- [ ] **Krok 2:** `uv run pytest backend/tests/test_keys.py -q` → FAIL.
-- [ ] **Krok 3:** implementacja, zmiana `Settings` i fikstur.
-- [ ] **Krok 4:** `uv run pytest -q` → PASS (cały zestaw, bo `secret_key` jeszcze istnieje).
-- [ ] **Krok 5:** commit: `feat(crypto): dodaj klucz główny z wyprowadzaniem kluczy HKDF i opakowywaniem kluczy zadań`.
+- [x] **Krok 2:** `uv run pytest backend/tests/test_keys.py -q` → FAIL.
+- [x] **Krok 3:** implementacja, zmiana `Settings` i fikstur.
+- [x] **Krok 4:** `uv run pytest -q` → PASS (cały zestaw, bo `secret_key` jeszcze istnieje).
+- [x] **Krok 5:** commit: `feat(crypto): dodaj klucz główny z wyprowadzaniem kluczy HKDF i opakowywaniem kluczy zadań`.
 
 ### Task 2: szyfrowanie pól w wersji 1 z powiązaniem kontekstu
 
@@ -112,14 +112,14 @@
   - `fields.decrypt(token: bytes, context: str) -> str`: nieznana wersja rzuca `ValueError("Nieobsługiwana wersja szyfrogramu")`, a zły kontekst lub uszkodzenie `InvalidTag`.
   - `fields.totp_context(user_id: int) -> str` zwraca `f"users.totp_secret:{user_id}"`. Używają go `auth.py` (setup, confirm, totp) i fabryka testowa. Fabryka najpierw zapisuje użytkownika (`flush`), żeby znać `id`, a dopiero potem szyfruje.
 
-- [ ] **Krok 1:** testy w `test_security.py`. Usuń testy klucza `VELUM_SECRET_KEY`, a dotychczasowe testy szyfrowania pól dostosuj do sygnatury z `context`. Dodaj:
+- [x] **Krok 1:** testy w `test_security.py`. Usuń testy klucza `VELUM_SECRET_KEY`, a dotychczasowe testy szyfrowania pól dostosuj do sygnatury z `context`. Dodaj:
   - `test_field_ciphertext_starts_with_version_byte`;
   - `test_field_decryption_with_other_context_fails`: szyfrogram użytkownika 1 odszyfrowany z kontekstem użytkownika 2 daje `InvalidTag`;
   - `test_field_decryption_rejects_unknown_version`.
-- [ ] **Krok 2:** → FAIL.
-- [ ] **Krok 3:** implementacja i aktualizacja wywołań; usunięcie `Settings.secret_key` i `VELUM_SECRET_KEY` z `conftest.py`.
-- [ ] **Krok 4:** `uv run pytest -q`, cały zestaw → PASS.
-- [ ] **Krok 5:** commit: `feat(security): wersjonuj szyfrowanie pól i wiąż je z wierszem`.
+- [x] **Krok 2:** → FAIL.
+- [x] **Krok 3:** implementacja i aktualizacja wywołań; usunięcie `Settings.secret_key` i `VELUM_SECRET_KEY` z `conftest.py`.
+- [x] **Krok 4:** `uv run pytest -q`, cały zestaw → PASS.
+- [x] **Krok 5:** commit: `feat(security): wersjonuj szyfrowanie pól i wiąż je z wierszem`.
 
 ### Task 3: strumieniowe szyfrowanie plików
 
@@ -140,7 +140,7 @@
     - Uszkodzenie lub zła kolejność porcji rzuca `InvalidTag`.
   - `stream.aad_for(job_id: uuid.UUID, name: str) -> bytes` zwraca `job_id.bytes + name.encode()`.
 
-- [ ] **Krok 1:** testy:
+- [x] **Krok 1:** testy:
   - `test_roundtrip_sizes`, sparametryzowany rozmiarami `0`, `1`, `CHUNK_SIZE - 1`, `CHUNK_SIZE`, `CHUNK_SIZE + 1`, `3 * CHUNK_SIZE + 5`;
   - `test_ciphertext_does_not_contain_plaintext`;
   - `test_truncated_file_is_rejected`: obcięta ostatnia porcja daje `VaultFormatError` lub `InvalidTag`, a usunięta cała ostatnia porcja daje `VaultFormatError`;
@@ -148,10 +148,10 @@
   - `test_wrong_aad_is_rejected`: `InvalidTag`;
   - `test_bad_magic_is_rejected`: `VaultFormatError`;
   - `test_same_data_twice_gives_different_ciphertext`, bo prefiks jest losowy.
-- [ ] **Krok 2:** → FAIL.
-- [ ] **Krok 3:** implementacja.
-- [ ] **Krok 4:** → PASS.
-- [ ] **Krok 5:** commit: `feat(vault): dodaj strumieniowe szyfrowanie plików AES-256-GCM`.
+- [x] **Krok 2:** → FAIL.
+- [x] **Krok 3:** implementacja.
+- [x] **Krok 4:** → PASS.
+- [x] **Krok 5:** commit: `feat(vault): dodaj strumieniowe szyfrowanie plików AES-256-GCM`.
 
 ### Task 4: modele `Job`, `VaultEntry`, `SystemSettings` i migracja
 
@@ -180,7 +180,7 @@
     - wstawia wiersz `system_settings` z `default_retention_s = 259200` (3 dni, jak w przykładzie z rozdz. 7.1) i `max_retention_s = 604800`;
     - `downgrade` odwraca wszystko.
 
-- [ ] **Krok 1:** testy:
+- [x] **Krok 1:** testy:
   - `test_job_retention_bounds_enforced_by_database`: 4 i 604 801 dają `IntegrityError`, a 5 i 604 800 przechodzą;
   - `test_vault_entry_algorithm_is_fixed`;
   - `test_settings_row_seeded_by_migration`: 259 200 i 604 800;
@@ -188,10 +188,10 @@
   - `test_settings_single_row`: drugi wiersz daje `IntegrityError`;
   - `test_migration_matches_models` (przenieść z `test_models.py` do wspólnego miejsca albo uruchomić ponownie, bo obejmuje teraz nowe tabele).
   - **Uwaga:** fikstura `db` robi `TRUNCATE` wszystkich tabel, więc czyści też wiersz ustawień. Fikstura ma po `TRUNCATE` ponownie wstawić wiersz domyślny z wartościami z migracji. Stałe `DEFAULT_RETENTION_S = 259_200` w `app.models.settings` są używane przez migrację i fiksturę.
-- [ ] **Krok 2:** → FAIL.
-- [ ] **Krok 3:** implementacja.
-- [ ] **Krok 4:** → PASS, `uv run pytest -q` zielone.
-- [ ] **Krok 5:** commity: `feat(backend): dodaj minimalny model zadania`, `feat(vault): dodaj model wpisu sejfu`, `feat(backend): dodaj ustawienia systemowe retencji`, `feat(backend): dodaj migrację zadań, sejfu i ustawień`.
+- [x] **Krok 2:** → FAIL.
+- [x] **Krok 3:** implementacja.
+- [x] **Krok 4:** → PASS, `uv run pytest -q` zielone.
+- [x] **Krok 5:** commity: `feat(backend): dodaj minimalny model zadania`, `feat(vault): dodaj model wpisu sejfu`, `feat(backend): dodaj ustawienia systemowe retencji`, `feat(backend): dodaj migrację zadań, sejfu i ustawień`.
 
 ### Task 5: usługa sejfu
 
@@ -207,11 +207,11 @@
   - `open_original(job_id) -> Iterator[bytes]`.
   - `write_blob(job_id, name: str, src: BinaryIO) -> None` oraz `read_blob(job_id, name: str) -> Iterator[bytes]` dla danych pośrednich. `name` musi pasować do `^[a-z0-9_-]{1,64}$`, inaczej `ValueError`, żeby nie dało się wyjść poza katalog zadania.
   - `shred(job_id) -> bool`: usuwa `VaultEntry` i robi `commit` (od tej chwili danych nie da się odczytać), potem `shutil.rmtree` katalogu zadania. Błąd usuwania plików jest logowany bez przerywania, a pliki sprząta `sweep_orphans`. Zwraca `False`, gdy wpisu nie było.
-  - `sweep_orphans() -> int`: usuwa katalogi w `root / "vault"`, dla których nie istnieje `VaultEntry`, i zwraca ich liczbę.
+  - `sweep_orphans(min_age_s: float = ORPHAN_MIN_AGE_S) -> int`: usuwa katalogi w `root / "vault"`, dla których nie istnieje `VaultEntry`, i zwraca ich liczbę. **Zmiana w trakcie realizacji:** usuwane są tylko katalogi starsze niż `ORPHAN_MIN_AGE_S = 3600` s, bo katalog bez wpisu może należeć do zadania, którego `VaultEntry` nie został jeszcze zatwierdzony w innej transakcji. `retention.sweep` przyjmuje ten sam próg jako `orphan_min_age_s`.
   - Brak `VaultEntry` przy odczycie lub zapisie rzuca `app.vault.service.VaultNotFoundError`.
 - Produkuje też `app.vault.service.get_vault(db: Session) -> Vault`.
 
-- [ ] **Krok 1:** testy (`db`, `tmp_path`):
+- [x] **Krok 1:** testy (`db`, `tmp_path`):
   - `test_original_roundtrip`: 2,5 MiB losowych danych;
   - `test_original_on_disk_is_unreadable_without_key` (T-16): plik na dysku nie zawiera fragmentu jawnych danych i zaczyna się od `MAGIC`;
   - `test_each_job_has_its_own_key`: odszyfrowanie pliku zadania A kluczem zadania B daje `InvalidTag`;
@@ -219,10 +219,10 @@
   - `test_shred_makes_data_unrecoverable`: po `shred` brak wpisu, katalogu i możliwości odczytu (`VaultNotFoundError`);
   - `test_shred_removes_key_even_if_file_deletion_fails`: `shutil.rmtree` podmieniony na rzucający `OSError`, wpis i tak usunięty, a `sweep_orphans()` potem usuwa katalog;
   - `test_no_plaintext_temp_files`: po `write_original` w katalogu zadania jest tylko `original.enc`.
-- [ ] **Krok 2:** → FAIL.
-- [ ] **Krok 3:** implementacja.
-- [ ] **Krok 4:** → PASS.
-- [ ] **Krok 5:** commity: `test(backend): dodaj fabrykę zadań`, `feat(vault): dodaj usługę sejfu z kluczem na zadanie`, `feat(vault): dodaj crypto-shredding i sprzątanie osieroconych plików`.
+- [x] **Krok 2:** → FAIL.
+- [x] **Krok 3:** implementacja.
+- [x] **Krok 4:** → PASS.
+- [x] **Krok 5:** commity: `test(backend): dodaj fabrykę zadań`, `feat(vault): dodaj usługę sejfu z kluczem na zadanie`, `feat(vault): dodaj crypto-shredding i sprzątanie osieroconych plików`.
 
 ### Task 6: ustawienia retencji (administrator) i walidacja retencji zadania
 
@@ -239,16 +239,16 @@
     - przy naruszeniu `5 ≤ default ≤ max ≤ 604800` → 422 `"Retencja: 5 s ≤ domyślna ≤ maksymalna ≤ 604800 s"`;
     - przy sukcesie wpis `SETTINGS_UPDATED` ze starymi i nowymi wartościami, odpowiedź 200 jak w GET.
 
-- [ ] **Krok 1:** testy:
+- [x] **Krok 1:** testy:
   - `test_admin_updates_retention_settings`, z wpisem w audycie;
   - `test_non_admin_cannot_update_retention_settings`: 403 dla `operator`, `redaktor`, `iod`;
   - `test_any_logged_in_role_reads_retention_settings`;
   - `test_invalid_settings_rejected`: `default > max`, `max > 604800`, `default < 5`, każde → 422;
   - `test_job_retention_validated_against_admin_maximum` (T-27): administrator ustawia maksimum 3 dni, a potem `validate_job_retention` dla 7 dni i dla 2 s rzuca `ValueError` z komunikatem „od 5 s do 259200 s”, a 3 dni przechodzą.
-- [ ] **Krok 2:** → FAIL.
-- [ ] **Krok 3:** implementacja.
-- [ ] **Krok 4:** → PASS.
-- [ ] **Krok 5:** commity: `feat(retention): dodaj walidację retencji zadania`, `feat(settings): dodaj ustawienia retencji dla administratora`.
+- [x] **Krok 2:** → FAIL.
+- [x] **Krok 3:** implementacja.
+- [x] **Krok 4:** → PASS.
+- [x] **Krok 5:** commity: `feat(retention): dodaj walidację retencji zadania`, `feat(settings): dodaj ustawienia retencji dla administratora`.
 
 ### Task 7: przejścia zadania wyznaczające termin usunięcia
 
@@ -264,16 +264,16 @@
   - `expire_unreviewed(job)`: `DO_PRZEGLADU` → `WYGASLE`, ustawia `expires_at = now`.
   - Każda funkcja ustawiająca `expires_at` kopiuje go do `VaultEntry.expires_at`, jeśli wpis istnieje.
 
-- [ ] **Krok 1:** testy (`frozen_clock`):
+- [x] **Krok 1:** testy (`frozen_clock`):
   - `test_approve_starts_retention_from_approval`: `analyzed_at` = t0, zatwierdzenie w t0 + 2 h, `expires_at` = t0 + 2 h + `retention_s`, a `VaultEntry.expires_at` jest takie samo;
   - `test_reject_starts_retention`;
   - `test_end_stream_starts_retention_from_end`;
   - `test_approve_requires_review_state`: z `W_KOLEJCE` → `ValueError`;
   - `test_end_stream_rejects_file_job`.
-- [ ] **Krok 2:** → FAIL.
-- [ ] **Krok 3:** implementacja.
-- [ ] **Krok 4:** → PASS.
-- [ ] **Krok 5:** commit: `feat(jobs): dodaj przejścia zadania wyznaczające termin usunięcia danych`.
+- [x] **Krok 2:** → FAIL.
+- [x] **Krok 3:** implementacja.
+- [x] **Krok 4:** → PASS.
+- [x] **Krok 5:** commit: `feat(jobs): dodaj przejścia zadania wyznaczające termin usunięcia danych`.
 
 ### Task 8: harmonogram usuwania danych
 
@@ -294,7 +294,7 @@
   - `app.tasks.retention_sweep()`: zadanie Celery `velum.retention.sweep`, otwiera `Session(get_engine())` i woła `sweep`.
   - `celery_app.conf.beat_schedule = {"retention-sweep": {"task": "velum.retention.sweep", "schedule": 30.0}}`, `celery_app.conf.include = ["app.tasks"]`.
 
-- [ ] **Krok 1:** testy (`db`, `frozen_clock`, `tmp_path`):
+- [x] **Krok 1:** testy (`db`, `frozen_clock`, `tmp_path`):
   - `test_data_deleted_within_a_minute_after_5_second_retention` (T-18): zatwierdzenie z retencją 5 s, `sweep` w t + 4 s nie usuwa, `sweep` w t + 35 s usuwa klucz, plik i katalog; `Job` i jego status zostają;
   - `test_data_kept_until_7_day_retention_ends` (T-18): retencja 604 800 s, `sweep` w t + 6 dni 23 h nic nie usuwa, w t + 7 dni + 30 s usuwa;
   - `test_unreviewed_job_expires_after_7_days` (T-30): `DO_PRZEGLADU`, `analyzed_at` = t; `sweep` w t + 7 dni − 1 s nic nie zmienia; w t + 7 dni + 30 s status `wygasle` i dane usunięte;
@@ -303,10 +303,10 @@
   - `test_deletions_are_audited_without_personal_data`: `vault.shredded` z `object_type = "job"` i `object_id = str(job.id)`;
   - `test_beat_schedules_sweep_every_30_seconds`;
   - `test_concurrent_sweeps_do_not_double_process`: dwie sesje, pierwsza blokuje wiersz zadania (`FOR UPDATE`), druga uruchamia `sweep` i pomija to zadanie (`shredded == 0`).
-- [ ] **Krok 2:** → FAIL.
-- [ ] **Krok 3:** implementacja.
-- [ ] **Krok 4:** → PASS, `uv run pytest -q` zielone.
-- [ ] **Krok 5:** commity: `feat(retention): dodaj usuwanie danych po upływie retencji`, `feat(retention): dodaj wygaszanie zadań bez przeglądu po 7 dniach`, `feat(worker): uruchamiaj usuwanie danych co 30 s`.
+- [x] **Krok 2:** → FAIL.
+- [x] **Krok 3:** implementacja.
+- [x] **Krok 4:** → PASS, `uv run pytest -q` zielone.
+- [x] **Krok 5:** commity: `feat(retention): dodaj usuwanie danych po upływie retencji`, `feat(retention): dodaj wygaszanie zadań bez przeglądu po 7 dniach`, `feat(worker): uruchamiaj usuwanie danych co 30 s`.
 
 ### Task 9: ochrona przed CSRF (sprawdzanie `Origin`)
 
@@ -321,16 +321,16 @@
   - brak nagłówka jest dozwolony (klienci spoza przeglądarki, np. `curl`), bo przeglądarka zawsze wysyła `Origin` przy żądaniach z innej witryny;
   - rejestrowany w `create_app()` z `Settings.public_origin`.
 
-- [ ] **Krok 1:** testy:
+- [x] **Krok 1:** testy:
   - `test_post_from_foreign_origin_is_rejected`: `Origin: https://evil.example` → 403;
   - `test_null_origin_is_rejected`;
   - `test_post_from_own_origin_is_allowed`: `Origin: https://localhost` → status z endpointu, a nie 403;
   - `test_post_without_origin_is_allowed`;
   - `test_get_from_foreign_origin_is_not_blocked`.
-- [ ] **Krok 2:** → FAIL.
-- [ ] **Krok 3:** implementacja.
-- [ ] **Krok 4:** → PASS. Klient testowy z `conftest.py` nie wysyła `Origin`, więc pozostałe testy przechodzą bez zmian.
-- [ ] **Krok 5:** commit: `feat(security): odrzucaj żądania zmieniające stan z obcego Origin`.
+- [x] **Krok 2:** → FAIL.
+- [x] **Krok 3:** implementacja.
+- [x] **Krok 4:** → PASS. Klient testowy z `conftest.py` nie wysyła `Origin`, więc pozostałe testy przechodzą bez zmian.
+- [x] **Krok 5:** commit: `feat(security): odrzucaj żądania zmieniające stan z obcego Origin`.
 
 ### Task 10: wdrożenie — klucz główny jako secret, wolumen danych, harmonogram
 
@@ -346,14 +346,14 @@
   - usługa `scheduler`: obraz `velum-backend:dev`, `pull_policy: never`, polecenie `celery -A app.worker beat --loglevel=info --schedule /tmp/celerybeat-schedule`;
   - `.gitignore`: `secrets/`.
 
-- [ ] **Krok 1:** zmiany w compose i `.env.example`. Z `.env.example` znika `VELUM_SECRET_KEY`, a dochodzi komentarz o pliku `secrets/master.key`.
-- [ ] **Krok 2:** CI (zadanie `docker`) generuje `secrets/master.key` tym samym poleceniem co README, zamiast wpisywać `VELUM_SECRET_KEY` do `.env`.
-- [ ] **Krok 3:** README:
+- [x] **Krok 1:** zmiany w compose i `.env.example`. Z `.env.example` znika `VELUM_SECRET_KEY`, a dochodzi komentarz o pliku `secrets/master.key`.
+- [x] **Krok 2:** CI (zadanie `docker`) generuje `secrets/master.key` tym samym poleceniem co README, zamiast wpisywać `VELUM_SECRET_KEY` do `.env`.
+- [x] **Krok 3:** README:
   - generowanie klucza głównego: `mkdir -p secrets && python -c "import base64, secrets; print(base64.b64encode(secrets.token_bytes(32)).decode())" > secrets/master.key`;
   - utrata klucza oznacza utratę wszystkich oryginałów w sejfie i sekretów 2FA;
   - na produkcji plik powinien leżeć na innym nośniku niż dane (NF-10), a uprawnienia muszą pozwalać na odczyt użytkownikowi `velum` (uid 1000) w kontenerze;
   - aktualizacja z M1: `docker compose down -v`.
-- [ ] **Krok 4:** weryfikacja na działającym stosie (`docker compose down -v`, wygenerowanie klucza, `docker compose up -d --build`):
+- [x] **Krok 4:** weryfikacja na działającym stosie (`docker compose down -v`, wygenerowanie klucza, `docker compose up -d --build`):
   - wszystkie usługi `healthy`/`running`, w logach `scheduler` co 30 s wysyłane `velum.retention.sweep`, w logach `worker` jego wykonanie;
   - skrypt w kontenerze `backend` (`docker compose exec backend python - <<'EOF' … EOF`):
     - tworzy użytkownika, zadanie z `retention_s = 5` i sejf z oryginałem 3 MiB, przechodzi `ANALIZA` → `DO_PRZEGLADU` → `approve`, potem `commit`;
@@ -361,4 +361,32 @@
     - `grep -c` fragmentu jawnych danych na tym pliku daje `0` (T-16);
   - po ≤ 60 s: brak wiersza `vault_entries`, brak katalogu zadania, w `audit_log` wpis `vault.shredded` (T-18, NF-14);
   - `curl -sk -X POST -H "Origin: https://evil.example" https://localhost/api/auth/logout` → 403.
-- [ ] **Krok 5:** commity: `build: przenieś klucz główny do Docker secret i dodaj wolumen danych`, `build: dodaj usługę harmonogramu Celery beat`, `ci: generuj klucz główny w CI`, `docs: opisz klucz główny, sejf i retencję`.
+- [x] **Krok 5:** commity: `build: przenieś klucz główny do Docker secret i dodaj wolumen danych`, `build: dodaj usługę harmonogramu Celery beat`, `ci: generuj klucz główny w CI`, `docs: opisz klucz główny, sejf i retencję`.
+
+---
+
+## Realizacja
+
+### Zmiany względem planu
+
+- **Próg wieku przy sprzątaniu osieroconych katalogów** (`ORPHAN_MIN_AGE_S = 3600` s, Task 5 i 8). Chroni przed usunięciem katalogu zadania, którego `VaultEntry` nie jest jeszcze zatwierdzony. Termin z NF-14 (≤ 1 min) dotyczy zniszczenia klucza, które następuje od razu. Pliki po nieudanym `rmtree` mogą zostać na dysku do godziny, ale są już nieczytelne.
+- **Nazwy testów.** Część testów ma inne nazwy niż w planie albo jest sparametryzowana, np. `test_review_transitions_require_review_state` (zamiast `test_approve_requires_review_state`), `test_job_retention_out_of_bounds_rejected_by_database` i `test_job_retention_bounds_accepted_by_database` (zamiast `test_job_retention_bounds_enforced_by_database`), `test_state_change_from_foreign_origin_is_rejected` (zamiast `test_post_from_foreign_origin_is_rejected`, obejmuje wszystkie metody zmieniające stan). `test_migration_matches_models` został w `test_models.py` i obejmuje nowe tabele.
+- **Gałąź** to `feat/m2-sejf`, a nie `feat/m2-vault`.
+
+### Weryfikacja (2026-12-06)
+
+- `uv run pytest -q`: 242 testy zielone; `ruff check` i `ruff format --check` bez błędów.
+- Działający stos (`docker compose up -d --build` z nowym kluczem głównym):
+  - wszystkie usługi `healthy`/`running`; `scheduler` co 30 s wysyła `velum.retention.sweep`, `worker` go wykonuje;
+  - zadanie z `retention_s = 5` i oryginałem 3 MiB: plik zaczyna się od `VLM1`, `grep -c` fragmentu jawnych danych daje `0` (T-16);
+  - termin usunięcia 11:28:03, usunięcie w przebiegu o 11:28:30: brak wiersza `vault_entries` i katalogu zadania, `Job` ze statusem zostaje, w `audit_log` wpis `vault.shredded` z `{"reason": "retention"}` (T-18, NF-14);
+  - `POST /api/auth/logout` z `Origin: https://evil.example` → 403, z `Origin: https://localhost` → 401.
+
+## Do rozważenia później
+
+1. **Częściowy odczyt przy uszkodzonym pliku sejfu (M3+).** `decrypt_stream` zwraca porcje jawnego tekstu na bieżąco, więc uszkodzenie późniejszej porcji wykrywa dopiero po wydaniu wcześniejszych. Kod czytający sejf (np. potok analizy, eksport, odzyskiwanie w M7) nie może przekazywać dalej ani zapisywać wyniku, jeśli odczyt zakończył się wyjątkiem. Wynik trzeba traktować jako ważny dopiero po wyczerpaniu iteratora bez błędu.
+2. **Plik sejfu z samym nagłówkiem.** Plik zawierający tylko `MAGIC || prefix`, bez żadnej porcji, daje `InvalidTag` zamiast `VaultFormatError`. Plik jest odrzucany, różni się tylko typ wyjątku. Można dodać jawne sprawdzenie pustej pierwszej porcji i test.
+3. **Dokładne porównanie `Origin`.** Wszystkie żądania zmieniające stan, także logowanie, muszą przychodzić dokładnie z `https://${VELUM_DOMAIN}`. Otwarcie aplikacji przez adres IP, inną nazwę hosta albo inny port daje 403. Warto opisać to w README, a jeśli pojawi się potrzeba kilku adresów, rozważyć listę dozwolonych źródeł w `VELUM_PUBLIC_ORIGIN`.
+4. **Pliki po nieudanym `rmtree` leżą do godziny** (zob. „Zmiany względem planu”). Jeśli audyt wymaga fizycznego usunięcia plików w ciągu minuty, trzeba ponawiać usuwanie katalogów zadań, których `shred` się nie powiódł, bez czekania na próg wieku (np. znacznik w bazie albo osobna lista).
+5. **Rotacja klucza głównego.** `Job.key_id` i `info` w HKDF są przygotowane pod rotację, ale `get_key_provider()` obsługuje jeden klucz. Rotacja wymaga wczytywania kilku kluczy, wyboru po `key_id` przy `unwrap` i przepisania `wrapped_key` oraz zaszyfrowanych pól (szyfrowanie pól nie zapisuje `key_id`, więc potrzebny będzie nowy bajt wersji albo identyfikator klucza w szyfrogramie).
+6. **Uprawnienia pliku klucza w Docker secret.** Sekrety z `file:` w Compose są montowane z uprawnieniami z hosta. Plik musi być czytelny dla uid 1000 w kontenerze, co może kłócić się z restrykcyjnym `chmod 600` na hoście. Na produkcji warto rozważyć właściciela pliku `1000` albo Docker Swarm/secrets z `uid`/`mode`.
