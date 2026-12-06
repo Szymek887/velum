@@ -88,6 +88,7 @@ def test_retention_sweep_deletes_tracks_and_transcript(db, vault, job, frozen_cl
     analysis_store.save_result(db, vault, job.id, _result())
     jobs.mark_analyzed(job)
     jobs.approve(job)
+    job.status = JobStatus.GOTOWE  # po eksporcie; wcześniej oryginał jest chroniony
     db.commit()
     frozen_clock.advance(timedelta(seconds=job.retention_s + 30))
 
