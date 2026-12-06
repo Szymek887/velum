@@ -215,3 +215,71 @@ def test_no_plaintext_temp_files(db, vault, owner, tmp_path):
     vault.write_original(job.id, io.BytesIO(os.urandom(3 * 1024 * 1024)))
 
     assert [p.name for p in (tmp_path / "vault" / str(job.id)).iterdir()] == ["original.enc"]
+
+
+def test_reader_works_with_pyav(db, vault, owner):
+    from velum_engine.contract import Container
+    from velum_engine.media import probe
+    from velum_engine.testing import make_media
+
+    job = _job_with_vault(db, vault, owner)
+    media = io.BytesIO()
+    make_media(media, frames=10)
+    media.seek(0)
+    vault.write_original(job.id, media)
+
+    with vault.original_reader(job.id) as reader:
+        info = probe(reader)
+
+    assert info.container == Container.MP4
+    assert info.frame_count == 10
+
+
+def test_original_reader_without_vault_raises(db, vault, owner):
+    job = make_job(db, owner=owner)
+    with pytest.raises(VaultNotFoundError):
+        vault.original_reader(job.id)
+
+
+def test_seal_bound_to_job_and_context(db, vault, owner):
+    job_a = _job_with_vault(db, vault, owner)
+    job_b = _job_with_vault(db, vault, owner)
+    token = vault.seal(job_a.id, "tracks.frames", b"[[0,1,2,3,4]]")
+
+    assert vault.unseal(job_a.id, "tracks.frames", token) == b"[[0,1,2,3,4]]"
+    assert token[:1] == b"\x01"
+    with pytest.raises(InvalidTag):
+        vault.unseal(job_b.id, "tracks.frames", token)
+    with pytest.raises(InvalidTag):
+        vault.unseal(job_a.id, "speech_segments.words", token)
+
+
+def test_shredded_job_intermediate_data_unreadable(db, vault, owner):
+    job = _job_with_vault(db, vault, owner)
+    token = vault.seal(job.id, "tracks.frames", b"dane")
+    vault.shred(job.id)
+
+    with pytest.raises(VaultNotFoundError):
+        vault.unseal(job.id, "tracks.frames", token)
+
+
+def test_adopt_original_takes_existing_key_and_file(db, vault, owner, tmp_path):
+    from app.vault.stream import encrypt_stream
+
+    job = make_job(db, owner=owner)
+    data_key = os.urandom(32)
+    data = os.urandom(CHUNK + 7)
+    staged = tmp_path / "staged.enc"
+    with staged.open("wb") as dst:
+        _, tag = encrypt_stream(data_key, aad_for(job.id, "original"), io.BytesIO(data), dst)
+
+    entry = vault.adopt_original(job.id, KEYS.wrap(data_key, job.id), staged)
+    db.commit()
+
+    assert not staged.exists()
+    assert entry.auth_tag == tag
+    assert entry.iv == (tmp_path / entry.encrypted_blob_path).read_bytes()[4:11]
+    assert _read(vault.open_original(job.id)) == data
+
+
+CHUNK = 1024 * 1024

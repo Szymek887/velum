@@ -15,13 +15,24 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import BinaryIO
 
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.crypto.keys import KeyProvider, get_key_provider
 from app.models import Job, VaultEntry
-from app.vault.stream import aad_for, decrypt_stream, encrypt_stream
+from app.vault.stream import (
+    HEADER_BYTES,
+    MAGIC,
+    TAG_BYTES,
+    DecryptingReader,
+    aad_for,
+    decrypt_stream,
+    encrypt_stream,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +41,9 @@ BLOB_NAME = re.compile(r"[a-z0-9_-]{1,64}")
 # Katalog bez wpisu sejfu może należeć do zadania, którego wpis nie jest jeszcze
 # zatwierdzony w innej transakcji. Sprzątamy tylko katalogi starsze niż ten wiek.
 ORPHAN_MIN_AGE_S = 3600
+# Format szyfrogramu danych pośrednich w bazie: bajt wersji, nonce 12 B, szyfrogram z tagiem.
+SEAL_VERSION = b""
+SEAL_NONCE_BYTES = 12
 
 
 class VaultNotFoundError(LookupError):
@@ -119,6 +133,67 @@ class Vault:
             raise VaultNotFoundError("Brak oryginału w sejfie")
         path = self.root / entry.encrypted_blob_path
         return self._read(entry, path, aad_for(job_id, ORIGINAL_NAME))
+
+    def original_reader(self, job_id: uuid.UUID) -> DecryptingReader:
+        """Oryginał do odczytu z losowym dostępem (np. przez PyAV), bez jawnej kopii na dysku."""
+        entry = self._entry(job_id)
+        if entry.encrypted_blob_path is None:
+            raise VaultNotFoundError("Brak oryginału w sejfie")
+        path = self.root / entry.encrypted_blob_path
+        if not path.is_file():
+            raise VaultNotFoundError("Brak pliku w sejfie")
+        return DecryptingReader(self._key(entry), aad_for(job_id, ORIGINAL_NAME), path.open("rb"))
+
+    def adopt_original(self, job_id: uuid.UUID, wrapped_key: bytes, src_path: Path) -> VaultEntry:
+        """Przejmuje gotowy zaszyfrowany plik (np. z wysyłki) razem z jego opakowanym kluczem.
+
+        Klucz musi być opakowany z ``job_id`` jako AAD, a plik zaszyfrowany z AAD oryginału.
+        Plik jest przenoszony do katalogu zadania; ``commit`` należy do wołającego.
+        """
+        if self.db.get(VaultEntry, job_id) is not None:
+            raise ValueError("Sejf zadania już istnieje")
+        with src_path.open("rb") as src:
+            header = src.read(HEADER_BYTES)
+            src.seek(-TAG_BYTES, os.SEEK_END)
+            tag = src.read(TAG_BYTES)
+        job = self.db.get(Job, job_id)
+        path = self._job_dir(job_id) / f"{ORIGINAL_NAME}.enc"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        os.replace(src_path, path)
+        entry = VaultEntry(
+            job_id=job_id,
+            wrapped_key=wrapped_key,
+            expires_at=job.expires_at if job is not None else None,
+            encrypted_blob_path=path.relative_to(self.root).as_posix(),
+            iv=header[len(MAGIC) :],
+            auth_tag=tag,
+        )
+        if job is not None:
+            job.key_id = self.keys.key_id
+        self.db.add(entry)
+        self.db.flush()
+        return entry
+
+    def _seal_cipher(self, job_id: uuid.UUID) -> AESGCM:
+        # Osobny klucz z klucza zadania, żeby nonce danych w bazie nie dzieliły przestrzeni
+        # z nonce porcji plików.
+        key = HKDF(
+            algorithm=hashes.SHA256(), length=32, salt=None, info=b"velum:intermediate"
+        ).derive(self._key(self._entry(job_id)))
+        return AESGCM(key)
+
+    def seal(self, job_id: uuid.UUID, context: str, data: bytes) -> bytes:
+        """Szyfruje dane pośrednie zadania zapisywane w bazie (np. ścieżki obiektów)."""
+        nonce = os.urandom(SEAL_NONCE_BYTES)
+        aad = job_id.bytes + context.encode()
+        return SEAL_VERSION + nonce + self._seal_cipher(job_id).encrypt(nonce, data, aad)
+
+    def unseal(self, job_id: uuid.UUID, context: str, token: bytes) -> bytes:
+        if token[:1] != SEAL_VERSION:
+            raise ValueError("Nieobsługiwana wersja szyfrogramu")
+        nonce, ciphertext = token[1 : 1 + SEAL_NONCE_BYTES], token[1 + SEAL_NONCE_BYTES :]
+        aad = job_id.bytes + context.encode()
+        return self._seal_cipher(job_id).decrypt(nonce, ciphertext, aad)
 
     def _blob_path(self, job_id: uuid.UUID, name: str) -> Path:
         return self._job_dir(job_id) / "blobs" / f"{name}.enc"
