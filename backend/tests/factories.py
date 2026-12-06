@@ -1,0 +1,46 @@
+"""Fabryki obiektów i pomocnicze kroki logowania do testów API."""
+
+import pyotp
+from sqlalchemy.orm import Session
+
+from app import clock
+from app.models import Role, User
+from app.security import fields, passwords
+
+PASSWORD = "poprawne-haslo-123"
+TOTP_SECRET = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
+
+
+def make_user(
+    db: Session,
+    *,
+    login: str,
+    role: Role,
+    password: str = PASSWORD,
+    totp_secret: str | None = TOTP_SECRET,
+    must_change_password: bool = False,
+    active: bool = True,
+) -> User:
+    user = User(
+        login=login,
+        password_hash=passwords.hash_password(password),
+        role=role,
+        totp_secret=fields.encrypt(totp_secret) if totp_secret else None,
+        totp_confirmed=totp_secret is not None,
+        must_change_password=must_change_password,
+        active=active,
+    )
+    db.add(user)
+    db.commit()
+    return user
+
+
+def totp_code(secret: str = TOTP_SECRET) -> str:
+    return pyotp.TOTP(secret).at(clock.utcnow())
+
+
+def log_in(client, login: str, password: str = PASSWORD, secret: str = TOTP_SECRET):
+    """Pełne logowanie: hasło, potem kod TOTP. Zwraca odpowiedź drugiego kroku."""
+    first = client.post("/api/auth/login", json={"login": login, "password": password})
+    assert first.status_code == 200, first.text
+    return client.post("/api/auth/totp", json={"code": totp_code(secret)})

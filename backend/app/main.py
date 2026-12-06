@@ -3,12 +3,20 @@
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
+from app.api import audit, auth, users
 from app.config import get_settings
 from app.health import check_database, check_redis
 
 
 def create_app() -> FastAPI:
-    app = FastAPI(title="Velum", docs_url="/api/docs", openapi_url="/api/openapi.json")
+    # Dokumentacja API tylko na żądanie (VELUM_ENABLE_DOCS=true), nie w produkcji.
+    docs = get_settings().enable_docs
+    app = FastAPI(
+        title="Velum",
+        docs_url="/api/docs" if docs else None,
+        redoc_url=None,
+        openapi_url="/api/openapi.json" if docs else None,
+    )
 
     @app.get("/api/health")
     def liveness() -> dict[str, str]:
@@ -28,6 +36,10 @@ def create_app() -> FastAPI:
                 "redis": redis_ok,
             },
         )
+
+    app.include_router(auth.router)
+    app.include_router(users.router)
+    app.include_router(audit.router)
 
     return app
 

@@ -1,5 +1,112 @@
 import os
+from collections.abc import Iterator
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
 
 # Moduły aplikacji (np. app.worker) czytają konfigurację przy imporcie.
 os.environ.setdefault("VELUM_DATABASE_URL", "postgresql+psycopg://velum:velum@127.0.0.1:5432/velum")
 os.environ.setdefault("VELUM_REDIS_URL", "redis://127.0.0.1:6379/0")
+os.environ.setdefault("VELUM_SECRET_KEY", "dGVzdG93eS1rbHVjei0zMi1iYWp0eS0xMjM0NTY3ODk=")
+
+import redis as redis_lib  # noqa: E402
+import sqlalchemy  # noqa: E402
+from alembic import command  # noqa: E402
+from alembic.config import Config  # noqa: E402
+from sqlalchemy.orm import Session  # noqa: E402
+
+import app.clock  # noqa: E402
+import app.models  # noqa: E402, F401
+from app.db import Base  # noqa: E402
+
+ALEMBIC_INI = Path(__file__).resolve().parents[1] / "alembic.ini"
+
+
+@pytest.fixture(scope="session")
+def postgres_url() -> Iterator[str]:
+    from testcontainers.community.postgres import PostgresContainer
+
+    with PostgresContainer("postgres:16-alpine", driver="psycopg") as container:
+        url = container.get_connection_url()
+        config = Config(str(ALEMBIC_INI))
+        config.set_main_option("sqlalchemy.url", url)
+        config.attributes["configure_logger"] = False
+        command.upgrade(config, "head")
+        yield url
+
+
+@pytest.fixture(scope="session")
+def redis_url() -> Iterator[str]:
+    from testcontainers.community.redis import RedisContainer
+
+    with RedisContainer("redis:7-alpine") as container:
+        host = container.get_container_host_ip()
+        port = container.get_exposed_port(6379)
+        yield f"redis://{host}:{port}/0"
+
+
+@pytest.fixture(scope="session")
+def _engine(postgres_url: str) -> Iterator[sqlalchemy.Engine]:
+    engine = sqlalchemy.create_engine(postgres_url)
+    yield engine
+    engine.dispose()
+
+
+@pytest.fixture
+def db(_engine: sqlalchemy.Engine) -> Iterator[Session]:
+    tables = ", ".join(table.name for table in Base.metadata.sorted_tables)
+    if tables:
+        with _engine.begin() as connection:
+            # TRUNCATE nie uruchamia wyzwalaczy wierszowych, więc czyści też dziennik audytu.
+            connection.exec_driver_sql(f"TRUNCATE {tables} RESTART IDENTITY CASCADE")
+    session = Session(bind=_engine, expire_on_commit=False)
+    yield session
+    session.rollback()
+    session.close()
+
+
+@pytest.fixture
+def redis_client(redis_url: str) -> Iterator[redis_lib.Redis]:
+    client = redis_lib.Redis.from_url(redis_url)
+    client.flushdb()
+    yield client
+    client.close()
+
+
+@dataclass
+class FrozenClock:
+    now: datetime
+
+    def advance(self, delta: timedelta) -> None:
+        self.now += delta
+
+
+@pytest.fixture
+def frozen_clock(monkeypatch: pytest.MonkeyPatch) -> FrozenClock:
+    clock = FrozenClock(datetime(2026, 12, 5, 12, 0, tzinfo=UTC))
+    monkeypatch.setattr(app.clock, "utcnow", lambda: clock.now)
+    return clock
+
+
+@pytest.fixture
+def store(redis_client):
+    from app.sessions import SessionStore
+
+    return SessionStore(redis_client)
+
+
+@pytest.fixture
+def client(db, store):
+    from fastapi.testclient import TestClient
+
+    from app.db import get_db
+    from app.deps import get_session_store
+    from app.main import create_app
+
+    application = create_app()
+    application.dependency_overrides[get_db] = lambda: db
+    application.dependency_overrides[get_session_store] = lambda: store
+    with TestClient(application, base_url="https://testserver") as test_client:
+        yield test_client
