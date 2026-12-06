@@ -230,29 +230,34 @@ class Vault:
         return True
 
     def sweep_orphans(self, min_age_s: float = ORPHAN_MIN_AGE_S) -> int:
-        """Usuwa katalogi zadań bez wpisu sejfu. Zwraca liczbę usuniętych katalogów."""
-        vault_dir = self.root / "vault"
-        if not vault_dir.is_dir():
+        """Usuwa katalogi sejfu bez ``VaultEntry`` i katalogi wysyłek bez ``Upload``.
+
+        Zwraca liczbę usuniętych katalogów.
+        """
+        from app.models import Upload
+
+        removed = self._sweep_dir(self.root / "vault", VaultEntry.job_id, min_age_s)
+        removed += self._sweep_dir(self.root / "uploads", Upload.id, min_age_s)
+        return removed
+
+    def _sweep_dir(self, directory: Path, key_column, min_age_s: float) -> int:
+        if not directory.is_dir():
             return 0
         candidates: dict[uuid.UUID, Path] = {}
         now = time.time()
-        for path in vault_dir.iterdir():
+        for path in directory.iterdir():
             try:
-                job_id = uuid.UUID(path.name)
+                item_id = uuid.UUID(path.name)
             except ValueError:
                 continue
             if path.is_dir() and now - path.stat().st_mtime >= min_age_s:
-                candidates[job_id] = path
+                candidates[item_id] = path
         if not candidates:
             return 0
-        existing = set(
-            self.db.scalars(
-                select(VaultEntry.job_id).where(VaultEntry.job_id.in_(list(candidates)))
-            )
-        )
+        existing = set(self.db.scalars(select(key_column).where(key_column.in_(list(candidates)))))
         removed = 0
-        for job_id, path in candidates.items():
-            if job_id not in existing and self._remove_dir(path):
+        for item_id, path in candidates.items():
+            if item_id not in existing and self._remove_dir(path):
                 removed += 1
         return removed
 

@@ -17,6 +17,6 @@ logger = logging.getLogger(__name__)
 def retention_sweep() -> dict[str, int]:
     with Session(get_engine(), expire_on_commit=False) as db:
         report = sweep(db, get_vault(db))
-    if report.expired_reviews or report.shredded or report.orphans_removed:
+    if any(asdict(report).values()):
         logger.info("Retencja: %s", report)
     return asdict(report)

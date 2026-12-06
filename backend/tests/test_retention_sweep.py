@@ -211,6 +211,11 @@ def test_retention_sweep_task_runs_sweep(db, owner, frozen_clock, tmp_path, monk
 
     result = app.tasks.retention_sweep.apply().get()
 
-    assert result == {"expired_reviews": 0, "shredded": 1, "orphans_removed": 0}
+    assert result == {
+        "expired_reviews": 0,
+        "shredded": 1,
+        "orphans_removed": 0,
+        "uploads_removed": 0,
+    }
     db.expire_all()
     assert db.get(VaultEntry, job.id) is None
