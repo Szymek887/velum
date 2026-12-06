@@ -1,10 +1,12 @@
-"""Zadania okresowe uruchamiane przez Celery beat."""
+"""Zadania Celery: przetwarzanie materiału i zadania okresowe uruchamiane przez beat."""
 
 import logging
+import uuid
 from dataclasses import asdict
 
 from sqlalchemy.orm import Session
 
+from app import clock, processing
 from app.db import get_engine
 from app.retention import sweep
 from app.vault.service import get_vault
@@ -20,3 +22,22 @@ def retention_sweep() -> dict[str, int]:
     if any(asdict(report).values()):
         logger.info("Retencja: %s", report)
     return asdict(report)
+
+
+@celery_app.task(name="velum.jobs.analyze")
+def analyze_job(job_id: str, attempt: int) -> None:
+    with Session(get_engine(), expire_on_commit=False) as db:
+        processing.run_analysis(db, get_vault(db), uuid.UUID(job_id), attempt)
+
+
+@celery_app.task(name="velum.maintenance.watchdog")
+def watchdog() -> int:
+    with Session(get_engine(), expire_on_commit=False) as db:
+        requeue = processing.watchdog(db, clock.utcnow())
+    for job_id, attempt, stage in requeue:
+        logger.warning("Ponawiam zadanie %s (%s, próba %s)", job_id, stage, attempt)
+        if stage == "analysis":
+            processing.enqueue_analysis(job_id, attempt)
+        else:
+            processing.enqueue_render(job_id, attempt)
+    return len(requeue)
