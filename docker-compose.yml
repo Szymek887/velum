@@ -10,6 +10,8 @@ x-backend-env: &backend-env
   VELUM_PUBLIC_ORIGIN: https://${VELUM_DOMAIN:-localhost}
   # Po tylu sekundach bez znaku życia watchdog ponawia przerwane zadanie (NF-19).
   VELUM_JOB_STALE_S: ${VELUM_JOB_STALE_S:-300}
+  # Po tylu sekundach oczekiwania w kolejce watchdog wysyła zlecenie ponownie (zagubione w Redis).
+  VELUM_JOB_REQUEUE_S: ${VELUM_JOB_REQUEUE_S:-3600}
 
 services:
   db:
