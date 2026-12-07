@@ -1,6 +1,7 @@
 import io
 import uuid
 
+import numpy as np
 import pytest
 from sqlalchemy import select
 
@@ -137,10 +138,58 @@ def test_empty_categories_rejected(client, operator, queued):
     assert _create(client, [str(uuid.uuid4())], categories=[]).status_code == 422
 
 
-def test_reporter_ids_rejected_until_profiles_exist(client, operator, queued):
+def _reporter(db, *, voice: bool = False) -> int:
+    from app import reporters
+    from app.crypto.keys import get_key_provider
+
+    admin = make_user(db, login=f"admin{uuid.uuid4().hex[:6]}", role=Role.ADMIN)
+    vectors = np.eye(3, 512, dtype=np.float32)
+    profile = reporters.create(
+        db, get_key_provider(), name="Anna", embeddings=vectors, created_by=admin
+    )
+    if voice:
+        profile.voice_enc = b"glos"  # M5; tu liczy się tylko obecność próbki
+    db.commit()
+    return profile.id
+
+
+def test_job_with_unknown_reporter_rejected(client, operator, queued):
     response = _create(client, [_upload(client, _bytes())], reporter_ids=[3])
     assert response.status_code == 422
     assert response.json()["detail"] == "Nieznany profil reportera"
+    assert queued == []
+
+
+def test_job_with_existing_reporter_accepted(client, db, operator, queued):
+    reporter = _reporter(db)
+
+    response = _create(client, [_upload(client, _bytes())], reporter_ids=[reporter])
+
+    assert response.status_code == 200, response.text
+    job_id = response.json()["results"][0]["job_id"]
+    assert db.get(Job, uuid.UUID(job_id)).reporter_ids == [reporter]
+
+
+def test_mp3_requires_voice_sample(client, db, operator, queued):
+    # WF-09: dla MP3 tylko profil z próbką głosu; pozostałe pliki partii przechodzą.
+    reporter = _reporter(db)
+    mp3 = _upload(client, _bytes(fmt="mp3", video=None, audio="libmp3lame"), "audio.mp3")
+    mp4 = _upload(client, _bytes(), "wywiad.mp4")
+
+    results = _create(client, [mp3, mp4], reporter_ids=[reporter]).json()["results"]
+
+    assert results[0]["error"] == "Profil reportera bez próbki głosu"
+    assert results[0]["job_id"] is None
+    assert results[1]["job_id"] is not None and results[1]["error"] is None
+
+
+def test_mp3_with_voice_sample_accepted(client, db, operator, queued):
+    reporter = _reporter(db, voice=True)
+    mp3 = _upload(client, _bytes(fmt="mp3", video=None, audio="libmp3lame"), "audio.mp3")
+
+    results = _create(client, [mp3], reporter_ids=[reporter]).json()["results"]
+
+    assert results[0]["job_id"] is not None
 
 
 def test_unfinished_upload_reported_per_file(client, operator, queued):
