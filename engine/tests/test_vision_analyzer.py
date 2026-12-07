@@ -151,6 +151,17 @@ def test_only_pii_words_masked():
     assert all(t.category == TrackCategory.TEKST for t in tracks)
 
 
+def test_overlapping_pii_words_all_masked():
+    numbers = TextLine(
+        [_word(t, 12 * i) for i, t in enumerate(["tel.", "600", "700", "800", "900"])]
+    )
+    f = Factories(text=[numbers])
+
+    tracks = _run(f.analyzer(), _info(), _config(Category.TEKST))
+
+    assert {t.boxes[0].x for t in tracks} == {12, 24, 36, 48}
+
+
 def test_strict_mode_masks_all_text():
     f = Factories(text=[LINE])
 

@@ -171,13 +171,19 @@ def _select(candidates: list[Span]) -> list[Span]:
 
 
 @lru_cache(maxsize=4096)
-def _find(words: tuple[str, ...], language: Language) -> tuple[Span, ...]:
+def _candidates(words: tuple[str, ...], language: Language) -> tuple[Span, ...]:
     if not words:
         return ()
-    candidates = _numbers(words) + _addresses_and_dates(words) + _names(words, language)
-    return tuple(_select(candidates))
+    return tuple(_numbers(words) + _addresses_and_dates(words) + _names(words, language))
 
 
 def find_pii(words: Sequence[str], language: Language) -> list[Span]:
-    """Dane osobowe w ``words``; ten sam tekst w kolejnych klatkach liczy się raz (pamięć)."""
-    return list(_find(tuple(words), language))
+    """Dane osobowe w ``words`` bez nakładania; ten sam tekst w kolejnych klatkach liczy się
+    raz (pamięć)."""
+    return _select(list(_candidates(tuple(words), language)))
+
+
+def pii_words(words: Sequence[str], language: Language) -> set[int]:
+    """Indeksy słów do zamaskowania: suma wszystkich trafień, także nakładających się, bo
+    słowo pominięte przy wyborze etykiet nadal może być daną osobową."""
+    return {i for s in _candidates(tuple(words), language) for i in range(s.start, s.end)}

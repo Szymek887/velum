@@ -19,7 +19,7 @@ from velum_engine.contract import (
     TrackCategory,
     TrackSource,
 )
-from velum_engine.pii import find_pii
+from velum_engine.pii import pii_words
 from velum_engine.vision.geometry import Detection, to_stored, upright
 from velum_engine.vision.reporters import match
 from velum_engine.vision.settings import VisionSettings
@@ -126,8 +126,8 @@ class VisionAnalyzer:
                 words.extend(line.words)
                 continue
             texts = [w.payload for w in line.words]
-            for span in find_pii(texts, self.config.language):
-                words.extend(line.words[span.start : span.end])
+            for i in sorted(pii_words(texts, self.config.language)):
+                words.append(line.words[i])
         return words
 
     def process(self, index: int, rgb: np.ndarray) -> None:

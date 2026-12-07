@@ -1,7 +1,7 @@
 import pytest
 
 from velum_engine.contract import Language
-from velum_engine.pii import PiiType, Span, find_pii
+from velum_engine.pii import PiiType, Span, find_pii, pii_words
 
 PL = Language.PL
 
@@ -89,3 +89,12 @@ def test_spans_do_not_overlap():
 
 def test_empty_input():
     assert find_pii([], PL) == []
+
+
+def test_masking_covers_overlapping_candidates():
+    # Etykiety nie mogą się nakładać, ale maska obejmuje słowa wszystkich trafień:
+    # „900” należy do drugiego dopasowania numeru, które przegrywa z pierwszym.
+    words = ["tel.", "600", "700", "800", "900"]
+    labelled = {i for s in find_pii(words, PL) for i in range(s.start, s.end)}
+    assert pii_words(words, PL) >= labelled | {4}
+    assert 0 not in pii_words(["Apteka", "600700800"], PL)
