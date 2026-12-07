@@ -83,3 +83,7 @@ def test_null_analyzers_return_nothing():
     assert video.frames_seen == 1
     assert audio.analyze(None, _info(), _config(), lambda _: None) == []
     assert audio.calls == 1
+
+
+def test_job_config_reporters_default_empty():
+    assert _config().reporters == ()

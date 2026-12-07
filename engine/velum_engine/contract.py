@@ -11,6 +11,8 @@ from enum import StrEnum
 from fractions import Fraction
 from typing import Any
 
+import numpy as np
+
 
 class Category(StrEnum):
     TWARZE = "twarze"
@@ -114,6 +116,16 @@ class MediaInfo:
         )
 
 
+@dataclass(frozen=True, eq=False)
+class ReporterProfile:
+    """Wektory cech reportera: ``face`` ma kształt ``(n, 512)`` (ArcFace, wiersze
+    znormalizowane); ``voice`` dochodzi w M5."""
+
+    id: int
+    face: np.ndarray
+    voice: np.ndarray | None = None
+
+
 @dataclass(frozen=True)
 class JobConfig:
     categories: frozenset[Category]
@@ -122,6 +134,8 @@ class JobConfig:
     reporter_ids: tuple[int, ...]
     mask_style: MaskStyle
     audio_redaction: AudioRedaction
+    # Profile reporterów z ``reporter_ids`` (wektory odszyfrowane przez backend).
+    reporters: tuple[ReporterProfile, ...] = ()
 
 
 @dataclass(frozen=True)
