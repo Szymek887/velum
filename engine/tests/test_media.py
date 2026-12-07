@@ -130,6 +130,14 @@ def test_invalid_utf8_metadata_is_accepted():
     assert info.container == Container.MP4
 
 
+def test_odd_resolution_rejected():
+    info = probe(_media())
+    with pytest.raises(MediaRejected) as excinfo:
+        validate(replace(info, width=1281))
+    assert excinfo.value.code == "odd_resolution"
+    assert "1281×720" in excinfo.value.message
+
+
 def test_mpeg4_codec_in_mp4_rejected():
     error = _rejected(_media(video="mpeg4"))
     assert error.code == "video_codec"

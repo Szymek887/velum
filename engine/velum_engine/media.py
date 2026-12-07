@@ -42,6 +42,9 @@ MESSAGES = {
         "Nieobsługiwany kodek dźwięku ({name}). Dozwolone: AAC w MP4 i MOV, MP3 w plikach MP3."
     ),
     "resolution": "Rozdzielczość {w}×{h} jest poza zakresem 720p–4K.",
+    "odd_resolution": (
+        "Rozdzielczość {w}×{h} ma nieparzysty wymiar. Obsługiwane są tylko parzyste wymiary."
+    ),
     "duration": "Materiał trwa {mm}:{ss:02d}, a dozwolone jest najwyżej 30 min.",
 }
 
@@ -168,6 +171,10 @@ def validate(info: MediaInfo) -> None:
         short, long = sorted((info.width, info.height))
         if not (SHORT_SIDE[0] <= short <= SHORT_SIDE[1] and LONG_SIDE[0] <= long <= LONG_SIDE[1]):
             raise MediaRejected("resolution", w=info.width, h=info.height)
+        # Wynik w 4:2:0 (H.264/H.265) wymaga parzystych wymiarów; odrzucamy od razu,
+        # a nie dopiero przy renderze po przeglądzie.
+        if info.width % 2 or info.height % 2:
+            raise MediaRejected("odd_resolution", w=info.width, h=info.height)
     seconds = round(info.duration_s)
     if seconds > MAX_DURATION_S:
         raise MediaRejected("duration", mm=seconds // 60, ss=seconds % 60)
