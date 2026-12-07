@@ -53,6 +53,32 @@ def _reporter(info: MediaInfo, progress: Progress):
     return report
 
 
+class _Phases:
+    """Dzieli postęp całej analizy na równe części dla kolejnych etapów (obraz, mowa).
+
+    Każdy etap raportuje od 0 do 1 we własnej skali; łączny postęp nigdy nie maleje
+    i nie osiąga 1 przed końcem całej analizy.
+    """
+
+    def __init__(self, progress: Progress, count: int) -> None:
+        self._progress = progress
+        self._count = max(count, 1)
+        self._index = 0
+        self._last = 0.0
+
+    def next(self) -> Progress:
+        start, share = self._index / self._count, 1 / self._count
+        self._index += 1
+
+        def report(value: float) -> None:
+            overall = min(start + share * min(max(value, 0.0), 1.0), 0.99)
+            if overall > self._last:
+                self._last = overall
+                self._progress(overall)
+
+        return report
+
+
 def analyze(
     source: BinaryIO,
     info: MediaInfo,
@@ -65,8 +91,11 @@ def analyze(
     """Uruchamia analizatory tylko dla wybranych kategorii (rozdz. 7.2)."""
     result = AnalysisResult()
     progress(0.0)
-    if info.video_codec != VideoCodec.BRAK and config.categories & VIDEO_CATEGORIES:
-        report = _reporter(info, progress)
+    run_video = info.video_codec != VideoCodec.BRAK and bool(config.categories & VIDEO_CATEGORIES)
+    run_audio = Category.GLOS in config.categories and info.audio_codec is not None
+    phases = _Phases(progress, int(run_video) + int(run_audio))
+    if run_video:
+        report = _reporter(info, phases.next())
         video.begin(info, config)
         source.seek(0)
         with av.open(source) as container:
@@ -75,9 +104,9 @@ def analyze(
                 video.process(index, frame.to_ndarray(format="rgb24"))
                 report(index + 1)
         result.tracks = video.finish()
-    if Category.GLOS in config.categories and info.audio_codec is not None:
+    if run_audio:
         source.seek(0)
-        result.segments = audio.analyze(source, info, config, progress)
+        result.segments = audio.analyze(source, info, config, phases.next())
     source.seek(0)
     progress(1.0)
     return result

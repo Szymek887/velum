@@ -8,6 +8,9 @@ from velum_engine.contract import JobConfig, MediaInfo, Progress, SpeechSegment,
 
 
 class VideoAnalyzer(Protocol):
+    """Analiza obrazu klatka po klatce. Postęp i znak życia raportuje pipeline po każdej
+    klatce, więc ``process`` nie może trwać dłużej niż kilkadziesiąt sekund (NF-19)."""
+
     def begin(self, info: MediaInfo, config: JobConfig) -> None: ...
 
     def process(self, index: int, rgb: np.ndarray) -> None:
@@ -19,7 +22,16 @@ class VideoAnalyzer(Protocol):
 class AudioAnalyzer(Protocol):
     def analyze(
         self, source: BinaryIO, info: MediaInfo, config: JobConfig, progress: Progress
-    ) -> list[SpeechSegment]: ...
+    ) -> list[SpeechSegment]:
+        """Analiza mowy całego materiału.
+
+        ``progress`` przyjmuje postęp tego etapu od 0 do 1 (pipeline przelicza go na postęp
+        całej analizy). Trzeba go wywoływać regularnie, co najmniej raz na kilkadziesiąt
+        sekund, także gdy wartość się nie zmienia: każde wywołanie odnawia znak życia
+        zadania, a zadanie bez znaku życia przez ``VELUM_JOB_STALE_S`` (domyślnie 300 s)
+        watchdog uznaje za przerwane i zleca od nowa (NF-19).
+        """
+        ...
 
 
 class NullVideoAnalyzer:

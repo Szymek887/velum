@@ -90,6 +90,31 @@ def test_progress_is_monotonic_and_ends_at_one():
     assert values[-1] == 1.0
 
 
+def test_progress_does_not_go_back_when_audio_analysis_starts():
+    class ReportingAudio(NullAudioAnalyzer):
+        def analyze(self, source, info, config, progress):
+            for value in (0.0, 0.5, 1.0):
+                progress(value)
+            return super().analyze(source, info, config, progress)
+
+    src = _media(frames=25)
+    values: list[float] = []
+    analyze(
+        src,
+        probe(src),
+        _config(),
+        video=NullVideoAnalyzer(),
+        audio=ReportingAudio(),
+        progress=values.append,
+    )
+
+    assert values == sorted(values)
+    assert values[-1] == 1.0
+    # Obraz zajmuje pierwszą połowę skali, mowa drugą; 1.0 tylko po zakończeniu całości.
+    assert max(v for v in values if v < 1.0) == 0.99
+    assert 0.5 in values and 0.75 in values
+
+
 def test_render_keeps_container_codecs_resolution_and_frame_count(tmp_path):
     src = _media(fmt="mov", video="libx265", width=3840, height=2160, frames=12)
     before = probe(src)
