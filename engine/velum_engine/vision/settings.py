@@ -16,8 +16,10 @@ class VisionSettings:
     # Analizowana co ``stride``-ta klatka; 1 = każda (WF-12). Większa wartość to kompromis
     # na CPU: luki wypełnia śledzenie.
     stride: int = 1
-    # Bok wejścia detektora twarzy: twarz 24 px w 1080p ma po skalowaniu ok. 16 px (WF-12).
-    face_det_size: int = 1280
+    # Bok wejścia detektora twarzy. 1080p bez zmniejszania: twarz 24 px (WF-12) przy wejściu
+    # 1280 nie jest wykrywana nawet z progiem 0,3, a przy 1920 ma pewność ok. 0,7. 4K jest
+    # zmniejszane o połowę, więc odpowiednik takiej twarzy (48 px) też ma 24 px.
+    face_det_size: int = 1920
     face_threshold: float = 0.5
     plate_threshold: float = 0.25
     text_threshold: float = 0.5
