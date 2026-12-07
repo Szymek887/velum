@@ -42,7 +42,7 @@ BLOB_NAME = re.compile(r"[a-z0-9_-]{1,64}")
 # zatwierdzony w innej transakcji. Sprzątamy tylko katalogi starsze niż ten wiek.
 ORPHAN_MIN_AGE_S = 3600
 # Format szyfrogramu danych pośrednich w bazie: bajt wersji, nonce 12 B, szyfrogram z tagiem.
-SEAL_VERSION = b""
+SEAL_VERSION = b"\x01"
 SEAL_NONCE_BYTES = 12
 
 
