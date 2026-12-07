@@ -213,6 +213,7 @@ def _create_job(
         audio_redaction=body.audio_redaction,
         retention_s=retention_s,
         attempt=1,
+        stage_attempt=1,
     )
     db.add(job)
     db.flush()
@@ -334,8 +335,10 @@ def _review(db: Session, job_id: uuid.UUID, user: User, request: Request, approv
     try:
         if approve:
             jobs.approve(job)
-            # Nowy numer próby unieważnia ewentualne starsze zlecenia renderu.
+            # Nowy numer próby unieważnia ewentualne starsze zlecenia renderu, a render
+            # zaczyna od pierwszej próby swojego etapu.
             job.attempt += 1
+            job.stage_attempt = 1
         else:
             jobs.reject(job)
     except ValueError as error:

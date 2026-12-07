@@ -63,7 +63,9 @@ def test_batch_with_avi_and_two_valid_files(client, db, operator, queued):
     jobs = [db.get(Job, uuid.UUID(r["job_id"])) for r in results[1:]]
     assert {job.batch_id for job in jobs} == {uuid.UUID(body["batch_id"])}
     assert [job.container.value for job in jobs] == ["mp4", "mov"]
-    assert all(job.status == JobStatus.W_KOLEJCE and job.attempt == 1 for job in jobs)
+    assert all(
+        (job.status, job.attempt, job.stage_attempt) == (JobStatus.W_KOLEJCE, 1, 1) for job in jobs
+    )
     assert all(db.get(VaultEntry, job.id) is not None for job in jobs)
     assert db.get(Upload, uuid.UUID(mp4)) is None
     assert queued == [(job.id, 1) for job in jobs]

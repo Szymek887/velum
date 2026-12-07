@@ -285,7 +285,9 @@ def _requeue_stale(db: Session, now: datetime) -> list[tuple[uuid.UUID, int, str
             continue
         waiting, stage = _REQUEUE[job.status]
         job.attempt += 1
-        if job.attempt > settings.job_max_attempts:
+        job.stage_attempt += 1
+        # Limit dotyczy prób bieżącego etapu: ponowienia analizy nie odbierają prób renderowi.
+        if job.stage_attempt > settings.job_max_attempts:
             jobs.mark_failed(job)
             job.heartbeat_at = None
             job.error = GAVE_UP_MESSAGE

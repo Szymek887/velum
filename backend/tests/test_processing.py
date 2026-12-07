@@ -29,12 +29,21 @@ def owner(db):
     return make_user(db, login="operator", role=Role.OPERATOR)
 
 
-def _job(db, vault, owner, *, frames: int = 10, attempt: int = 1, **overrides) -> Job:
+def _job(
+    db, vault, owner, *, frames: int = 10, attempt: int = 1, stage_attempt: int = 1, **overrides
+) -> Job:
     buf = io.BytesIO()
     make_media(buf, frames=frames)
     buf.seek(0)
     info = probe(buf)
-    job = make_job(db, owner=owner, attempt=attempt, media=info.to_json(), **overrides)
+    job = make_job(
+        db,
+        owner=owner,
+        attempt=attempt,
+        stage_attempt=stage_attempt,
+        media=info.to_json(),
+        **overrides,
+    )
     vault.create(job)
     vault.write_original(job.id, buf)
     db.commit()
@@ -155,13 +164,13 @@ def test_watchdog_requeues_stale_analysis(db, vault, owner, frozen_clock):
     db.expire_all()
     stale = db.get(Job, stale.id)
     # heartbeat_at oznacza teraz chwilę ponownego zlecenia (I3).
-    assert (stale.status, stale.attempt) == (JobStatus.W_KOLEJCE, 2)
+    assert (stale.status, stale.attempt, stale.stage_attempt) == (JobStatus.W_KOLEJCE, 2, 2)
     assert stale.heartbeat_at == frozen_clock.now
     assert db.get(Job, fresh.id).attempt == 1
 
 
 def test_watchdog_gives_up_after_max_attempts(db, vault, owner, frozen_clock):
-    job = _job(db, vault, owner, status=JobStatus.ANALIZA, attempt=3)
+    job = _job(db, vault, owner, status=JobStatus.ANALIZA, attempt=3, stage_attempt=3)
     job.heartbeat_at = frozen_clock.now - timedelta(minutes=6)
     db.commit()
 
@@ -172,6 +181,20 @@ def test_watchdog_gives_up_after_max_attempts(db, vault, owner, frozen_clock):
     assert failed.status == JobStatus.BLAD
     assert failed.expires_at == frozen_clock.now + timedelta(seconds=failed.retention_s)
     assert _audit(db, "job.failed")[0].details == {"stage": "analysis", "reason": "attempts"}
+
+
+def test_render_has_own_attempt_limit(db, vault, owner, frozen_clock):
+    # Analiza potrzebowała dwóch prób, zatwierdzenie podniosło numer zlecenia do 3; pierwsza
+    # awaria renderu nadal musi skończyć się ponowieniem, a nie błędem.
+    job = _job(db, vault, owner, status=JobStatus.EKSPORT, attempt=3, stage_attempt=1)
+    job.heartbeat_at = frozen_clock.now - timedelta(minutes=6)
+    db.commit()
+
+    assert processing.watchdog(db, frozen_clock.now) == [(job.id, 4, "render")]
+
+    db.expire_all()
+    job = db.get(Job, job.id)
+    assert (job.status, job.attempt, job.stage_attempt) == (JobStatus.ZATWIERDZONE, 4, 2)
 
 
 def test_watchdog_ignores_queued_jobs(db, vault, owner, frozen_clock):

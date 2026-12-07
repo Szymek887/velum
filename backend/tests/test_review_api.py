@@ -84,6 +84,8 @@ def test_approve_enqueues_render_and_starts_retention(client, db, operator, reda
     db.expire_all()
     job = db.get(Job, job.id)
     assert job.expires_at is not None and job.attempt == 2
+    # Render zaczyna od pierwszej próby swojego etapu, niezależnie od ponowień analizy.
+    assert job.stage_attempt == 1
     assert rendered == [(job.id, 2)]
     assert _audit(db, "job.approved")[0].user_id == redaktor.id
 

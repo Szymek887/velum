@@ -122,7 +122,11 @@ class Job(Base):
     progress: Mapped[float] = mapped_column(Float, default=0.0)
     eta_s: Mapped[int | None]
     error: Mapped[str | None] = mapped_column(String(255))
+    # Numer zlecenia: rośnie przy każdym ponowieniu i zatwierdzeniu, unieważnia stare wiadomości.
     attempt: Mapped[int] = mapped_column(Integer, default=0)
+    # Numer próby bieżącego etapu (analiza albo render); limit ponowień liczy się osobno
+    # dla każdego etapu, więc ponowiona analiza nie odbiera prób renderowi.
+    stage_attempt: Mapped[int] = mapped_column(Integer, default=0)
     heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     def config(self) -> JobConfig:
