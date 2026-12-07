@@ -132,7 +132,10 @@ class JobOut(BaseModel):
 
 
 def job_out(db: Session, job: Job) -> JobOut:
-    result = db.get(ResultFile, job.id)
+    return job_with_result(job, db.get(ResultFile, job.id))
+
+
+def job_with_result(job: Job, result: ResultFile | None) -> JobOut:
 
     def value(member: Any) -> Any:
         return member.value if member is not None else None
@@ -322,8 +325,15 @@ def list_jobs(
     if batch_id is not None:
         query = query.where(Job.batch_id == batch_id)
     total = db.scalar(select(func.count()).select_from(query.subquery()))
-    rows = db.scalars(query.order_by(Job.created_at.desc(), Job.id).limit(limit).offset(offset))
-    return {"items": [job_out(db, job) for job in rows], "total": total}
+    rows = list(
+        db.scalars(query.order_by(Job.created_at.desc(), Job.id).limit(limit).offset(offset))
+    )
+    # Pliki wynikowe całej strony jednym zapytaniem zamiast osobnego dla każdego zadania.
+    results = {
+        r.job_id: r
+        for r in db.scalars(select(ResultFile).where(ResultFile.job_id.in_([j.id for j in rows])))
+    }
+    return {"items": [job_with_result(job, results.get(job.id)) for job in rows], "total": total}
 
 
 @router.get("/{job_id}")

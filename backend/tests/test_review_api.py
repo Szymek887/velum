@@ -137,6 +137,9 @@ def test_result_download_name(client, db, operator, redaktor, rendered, frozen_c
     detail = client.get(f"/api/jobs/{job.id}").json()
     assert detail["status"] == "gotowe"
     assert detail["result"]["filename"] == "wywiad_rynek_0312_anon_20261205.mp4"
+    # Lista zadań pokazuje ten sam wynik (pliki wynikowe strony pobierane jednym zapytaniem).
+    listed = client.get("/api/jobs").json()["items"]
+    assert [item["result"] for item in listed] == [detail["result"]]
 
 
 def test_other_operator_cannot_download(client, db, operator, redaktor, rendered):
