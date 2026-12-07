@@ -21,7 +21,11 @@
 - **Wymagania:** WF-12, WF-13, WF-14, WF-15, WF-16, WF-17 (z M3, tu dopięcie), WF-09 (wybór profilu), WF-42 (profile, część twarzowa), NF-01, NF-02, NF-03, NF-06, NF-23.
 - **Rozdziały:** 7.1 (`Track`), 7.2 (kategoria wyłączona nie jest analizowana; niepewne dopasowanie → maska i `needs_review`), 11 (ryzyka: błędne rozpoznanie reportera), 14 (technologie).
 - **Testy akceptacyjne:** T-05, T-06; T-07 i T-08 (pomiary czułości) mają w M4 testy dymne, a pomiar na zbiorze testowym jest w M9.
-- **Wcześniejsze dokumenty:** roadmapa `docs/plans/2026-12-04-roadmapa.md`, uwagi z M3: detektory dostają klatki bez zastosowanego obrotu, a postęp musi płynąć, bo inaczej watchdog uzna etap za awarię.
+- **Wcześniejsze dokumenty:** roadmapa `docs/plans/2026-12-04-roadmapa.md` oraz sekcja „Do rozważenia później” planu M3:
+  - pkt 1: znak życia płynie tylko przez `progress`; pipeline raportuje go po każdej klatce, więc `process` musi trwać najwyżej kilkadziesiąt sekund (docstring `VideoAnalyzer`), a `finish` nie może liczyć niczego ciężkiego;
+  - pkt 2: obrót klatek (Task 2);
+  - pkt 3: obraz i mowa mają po połowie skali postępu (`_Phases` w pipeline), więc testy postępu analizatora obrazu sprawdzają wzrost, a nie konkretne wartości;
+  - pkt 8: analiza 30 min na CPU z `VELUM_VISION_STRIDE=1` przekroczy 6 h `visibility_timeout`; duplikat wiadomości jest pomijany przy przejęciu, więc nic nie zmieniamy, ale e2e idzie z większym krokiem.
 
 ## Decyzje zakresu i odstępstwa od specyfikacji
 
@@ -331,7 +335,7 @@
 ### Task 8: profile reporterów — model, szyfrowanie, migracja
 
 **Pliki:**
-- Utwórz: `backend/app/models/reporter.py`, `backend/app/reporters.py`, `backend/migrations/versions/0004_reporter_profiles.py`, `backend/tests/test_reporters_service.py`
+- Utwórz: `backend/app/models/reporter.py`, `backend/app/reporters.py`, `backend/migrations/versions/0005_reporter_profiles.py`, `backend/tests/test_reporters_service.py`
 - Zmień: `backend/app/models/__init__.py`, `backend/app/audit.py`, `backend/tests/test_models_jobs.py` (nazwy ograniczeń nowych tabel)
 
 **Interfejsy:**
@@ -357,7 +361,7 @@
   - `test_load_skips_deleted_profiles`: `load([1, 999])` → jeden profil;
   - `test_migration_matches_models` (rozszerzenie istniejącego testu nazw ograniczeń).
 - [ ] **Krok 2:** → FAIL.
-- [ ] **Krok 3:** implementacja i migracja `0004` (nazwy ograniczeń przez `op.f(...)`).
+- [ ] **Krok 3:** implementacja i migracja `0005` (`down_revision = "0004"`, czyli `stage_attempt` z M3; nazwy ograniczeń przez `op.f(...)`).
 - [ ] **Krok 4:** → PASS.
 - [ ] **Krok 5:** commity: `feat(reporters): dodaj model profilu reportera i migrację`, `feat(reporters): szyfruj wektory cech profilu kluczem z klucza głównego`.
 
