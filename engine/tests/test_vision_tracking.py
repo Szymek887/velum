@@ -1,3 +1,5 @@
+import time
+
 from velum_engine.vision.geometry import Detection
 from velum_engine.vision.tracking import ObjectTracker
 
@@ -140,3 +142,26 @@ def test_gap_with_stride_keeps_mask():
 
     assert len(objects) == 1
     assert _frames(objects[0]) == list(range(80))
+
+
+def test_finish_scales_with_many_short_tracks():
+    # Tłoczny, długi materiał: tysiące krótkich ścieżek nie mogą blokować końca analizy
+    # (finish nie zapisuje znaku życia, a watchdog ponawia zadanie po 300 s).
+    t = _tracker()
+    frames = 8_000
+    for f in range(frames):
+        k = f // 10  # co 10 klatek w każdym z 4 pasów pojawia się nowa osoba
+        t.update(
+            f,
+            [
+                Detection(x, y, x + 60, y + 80, 0.9)
+                for lane in range(4)
+                for x, y in [(100 + lane * 280 + (k % 3) * 90, 100 + (k % 5) * 110)]
+            ],
+        )
+    start = time.perf_counter()
+    objects = t.finish(frames)
+    elapsed = time.perf_counter() - start
+
+    assert len(objects) >= 3_000
+    assert elapsed < 2, elapsed

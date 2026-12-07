@@ -102,21 +102,31 @@ class ObjectTracker:
 
     def _attach_loose(self) -> list[list[tuple[int, Detection]]]:
         tracks = [sorted(t, key=lambda item: item[0]) for t in self._tracks.values()]
+        # Indeks klatka -> detekcje ścieżek, żeby szukać tylko w sąsiednich klatkach.
+        by_frame: dict[int, list[tuple[int, Detection]]] = defaultdict(list)
+        frames_of: list[set[int]] = []
+        for i, track in enumerate(tracks):
+            frames_of.append({f for f, _ in track})
+            for f, det in track:
+                by_frame[f].append((i, det))
         alone: list[list[tuple[int, Detection]]] = []
         for frame, det in self._loose:
             best, best_iou = None, ATTACH_IOU
-            for track in tracks:
-                frames = {f for f, _ in track}
-                if frame in frames:
-                    continue
-                for f, other in track:
-                    if abs(f - frame) <= self.stride and _iou(det, other) >= best_iou:
-                        best, best_iou = track, _iou(det, other)
+            for f in range(frame - self.stride, frame + self.stride + 1):
+                for i, other in by_frame.get(f, ()):
+                    if frame in frames_of[i]:
+                        continue
+                    iou = _iou(det, other)
+                    if iou >= best_iou:
+                        best, best_iou = i, iou
             if best is None:
                 alone.append([(frame, det)])
             else:
-                best.append((frame, det))
-                best.sort(key=lambda item: item[0])
+                tracks[best].append((frame, det))
+                frames_of[best].add(frame)
+                by_frame[frame].append((best, det))
+        for track in tracks:
+            track.sort(key=lambda item: item[0])
         return tracks + alone
 
     def _boxes(self, observed: list[tuple[int, Detection]], frame_count: int) -> list[Box]:
