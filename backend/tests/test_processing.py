@@ -288,3 +288,66 @@ def test_watchdog_reenqueues_lost_render(db, vault, owner, frozen_clock):
     db.commit()
 
     assert processing.watchdog(db, frozen_clock.now) == [(job.id, 2, "render")]
+
+
+class ConfigRecorder(NullVideoAnalyzer):
+    def __init__(self) -> None:
+        super().__init__()
+        self.configs = []
+
+    def begin(self, info, config) -> None:
+        super().begin(info, config)
+        self.configs.append(config)
+
+
+def _reporter(db, owner) -> int:
+    import numpy as np
+
+    from app import reporters
+
+    vectors = np.eye(3, 512, dtype=np.float32)
+    profile = reporters.create(db, KEYS, name="Anna", embeddings=vectors, created_by=owner)
+    db.commit()
+    return profile.id
+
+
+def test_analysis_receives_reporter_profiles(db, vault, owner):
+    import numpy as np
+
+    reporter = _reporter(db, owner)
+    job = _job(db, vault, owner, reporter_ids=[reporter])
+    recorder = ConfigRecorder()
+
+    processing.run_analysis(db, vault, job.id, 1, analyzers=_analyzers(recorder))
+
+    (config,) = recorder.configs
+    (profile,) = config.reporters
+    assert profile.id == reporter
+    assert np.array_equal(profile.face, np.eye(3, 512, dtype=np.float32))
+
+
+def test_deleted_reporter_ignored_in_analysis(db, vault, owner):
+    from app import reporters
+
+    reporter = _reporter(db, owner)
+    job = _job(db, vault, owner, reporter_ids=[reporter])
+    reporters.delete(db, reporter)
+    db.commit()
+    recorder = ConfigRecorder()
+
+    processing.run_analysis(db, vault, job.id, 1, analyzers=_analyzers(recorder))
+
+    db.expire_all()
+    assert db.get(Job, job.id).status == JobStatus.DO_PRZEGLADU
+    assert recorder.configs[0].reporters == ()
+
+
+def test_default_analyzers_use_vision_detectors():
+    from velum_engine.vision.analyzer import VisionAnalyzer
+
+    video, audio = processing.default_analyzers()
+    again, _ = processing.default_analyzers()
+
+    assert isinstance(video, VisionAnalyzer)
+    assert again is video  # modele ładowane raz na proces workera
+    assert isinstance(audio, NullAudioAnalyzer)
