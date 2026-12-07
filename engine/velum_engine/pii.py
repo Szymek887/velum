@@ -1,0 +1,183 @@
+"""Dane osobowe w ciągu słów: tekst z kadru (WF-16, M4) i transkrypcja mowy (WF-20, M5).
+
+Numery (PESEL, telefony, dokumenty, konta) i adresy wykrywają reguły; imiona i nazwiska
+modele NER spaCy. Reguły działają na sklejonych sąsiednich słowach, bo OCR i ASR dzielą
+numery spacjami i myślnikami. Wynikiem są przedziały indeksów słów bez nakładania.
+"""
+
+import re
+from collections.abc import Sequence
+from dataclasses import dataclass
+from enum import StrEnum
+from functools import cache, lru_cache
+
+from velum_engine.contract import Language
+
+
+class PiiType(StrEnum):
+    IMIE_NAZWISKO = "imie_nazwisko"
+    PESEL = "pesel"
+    DOKUMENT = "dokument"
+    TELEFON = "telefon"
+    EMAIL = "email"
+    ADRES = "adres"
+    KONTO = "konto"
+    DATA_URODZENIA = "data_urodzenia"
+
+
+@dataclass(frozen=True)
+class Span:
+    """Słowa ``words[start:end]``."""
+
+    start: int
+    end: int
+    type: PiiType
+
+
+# Najwięcej słów, na które OCR albo mowa może rozbić jeden numer (np. IBAN w grupach po 4).
+MAX_PARTS = 8
+_SEPARATORS = re.compile(r"[\s\-./()]")
+_EMAIL = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
+_ID_CARD = re.compile(r"[A-Z]{3}\d{6}")
+_PASSPORT = re.compile(r"[A-Z]{2}\d{7}")
+_POSTAL = re.compile(r"\d{2}-\d{3}")
+_DATE = re.compile(r"\d{1,2}[.\-/]\d{1,2}[.\-/]\d{4}")
+_HOUSE = re.compile(r"\d+[a-zA-Z]?(/\d+[a-zA-Z]?)?")
+_STREET = {"ul", "ulica", "al", "aleja", "aleje", "pl", "plac", "os", "osiedle"}
+_BORN = {"ur", "urodz", "urodzony", "urodzona", "urodzeni", "born", "dob"}
+_MAX_STREET_WORDS = 4
+_NER_LABELS = {"persName", "PERSON"}
+_NER_MODELS = {Language.PL: ("pl_core_news_sm",), Language.EN: ("en_core_web_sm",)}
+_NER_MODELS[Language.AUTO] = _NER_MODELS[Language.PL] + _NER_MODELS[Language.EN]
+
+
+def _clean(word: str) -> str:
+    return word.strip(" ,;:!?\"'„”«»")
+
+
+def _pesel_ok(digits: str) -> bool:
+    weights = (1, 3, 7, 9, 1, 3, 7, 9, 1, 3)
+    total = sum(int(d) * w for d, w in zip(digits, weights, strict=False))
+    return (10 - total % 10) % 10 == int(digits[10])
+
+
+def _nrb_ok(digits: str) -> bool:
+    # IBAN PL: kraj „PL” (25 21) i cyfry kontrolne przeniesione na koniec, reszta mod 97 = 1.
+    return int(digits[2:] + "2521" + digits[:2]) % 97 == 1
+
+
+def _id_card_ok(value: str) -> bool:
+    def num(c: str) -> int:
+        return int(c) if c.isdigit() else ord(c) - ord("A") + 10
+
+    weights = (7, 3, 1, 9, 7, 3, 1, 7, 3)
+    return sum(num(c) * w for c, w in zip(value, weights, strict=True)) % 10 == 0
+
+
+def _number_type(joined: str) -> PiiType | None:
+    """Typ numeru sklejonego z kilku słów (bez separatorów)."""
+    upper = joined.upper()
+    if upper.startswith("PL") and len(upper) == 28 and upper[2:].isdigit():
+        return PiiType.KONTO if _nrb_ok(upper[2:]) else None
+    if _ID_CARD.fullmatch(upper):
+        return PiiType.DOKUMENT if _id_card_ok(upper) else None
+    if _PASSPORT.fullmatch(upper):
+        return PiiType.DOKUMENT
+    plus = upper.startswith("+")
+    digits = upper[1:] if plus else upper
+    if not digits.isdigit():
+        return None
+    if len(digits) == 11 and not plus and _pesel_ok(digits):
+        return PiiType.PESEL
+    if len(digits) == 9 or (len(digits) == 11 and digits.startswith("48")):
+        return PiiType.TELEFON
+    if len(digits) == 26:
+        return PiiType.KONTO if _nrb_ok(digits) else None
+    return None
+
+
+def _numbers(words: Sequence[str]) -> list[Span]:
+    spans = []
+    for start in range(len(words)):
+        for end in range(start + 1, min(len(words), start + MAX_PARTS) + 1):
+            joined = _SEPARATORS.sub("", "".join(_clean(w) for w in words[start:end]))
+            kind = _number_type(joined)
+            if kind is not None:
+                spans.append(Span(start, end, kind))
+    return spans
+
+
+def _key(word: str) -> str:
+    return _clean(word).rstrip(".").lower()
+
+
+def _addresses_and_dates(words: Sequence[str]) -> list[Span]:
+    spans = []
+    for i, word in enumerate(words):
+        key, clean = _key(word), _clean(word)
+        if _EMAIL.fullmatch(clean):
+            spans.append(Span(i, i + 1, PiiType.EMAIL))
+        if key in _STREET and i + 1 < len(words):
+            end = i + 2
+            for j in range(i + 1, min(len(words), i + 1 + _MAX_STREET_WORDS)):
+                if _HOUSE.fullmatch(_clean(words[j])):
+                    end = j + 1
+                    break
+            spans.append(Span(i, end, PiiType.ADRES))
+        if _POSTAL.fullmatch(clean):
+            spans.append(Span(i, min(len(words), i + 2), PiiType.ADRES))
+        if key in _BORN and i + 1 < len(words) and _DATE.fullmatch(_clean(words[i + 1])):
+            spans.append(Span(i, i + 2, PiiType.DATA_URODZENIA))
+    return spans
+
+
+@cache
+def _nlp(name: str):
+    import spacy
+
+    # Tylko rozpoznawanie nazw własnych; reszta potoku jest zbędna i spowalnia.
+    return spacy.load(name, exclude=["parser", "lemmatizer", "attribute_ruler", "senter"])
+
+
+def _names(words: Sequence[str], language: Language) -> list[Span]:
+    starts, text = [], ""
+    for word in words:
+        if text:
+            text += " "
+        starts.append(len(text))
+        text += word
+    ends = [s + len(w) for s, w in zip(starts, words, strict=True)]
+    spans = []
+    for name in _NER_MODELS[language]:
+        for ent in _nlp(name)(text).ents:
+            if ent.label_ not in _NER_LABELS:
+                continue
+            first = next(i for i, e in enumerate(ends) if e > ent.start_char)
+            last = max(i for i, s in enumerate(starts) if s < ent.end_char)
+            spans.append(Span(first, last + 1, PiiType.IMIE_NAZWISKO))
+    return spans
+
+
+def _select(candidates: list[Span]) -> list[Span]:
+    """Bez nakładania: wygrywa dłuższy przedział, przy remisie wcześniejszy."""
+    taken: set[int] = set()
+    chosen = []
+    for span in sorted(candidates, key=lambda s: (-(s.end - s.start), s.start)):
+        indexes = set(range(span.start, span.end))
+        if not indexes & taken:
+            taken |= indexes
+            chosen.append(span)
+    return sorted(chosen, key=lambda s: s.start)
+
+
+@lru_cache(maxsize=4096)
+def _find(words: tuple[str, ...], language: Language) -> tuple[Span, ...]:
+    if not words:
+        return ()
+    candidates = _numbers(words) + _addresses_and_dates(words) + _names(words, language)
+    return tuple(_select(candidates))
+
+
+def find_pii(words: Sequence[str], language: Language) -> list[Span]:
+    """Dane osobowe w ``words``; ten sam tekst w kolejnych klatkach liczy się raz (pamięć)."""
+    return list(_find(tuple(words), language))

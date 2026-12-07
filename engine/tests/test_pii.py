@@ -1,0 +1,91 @@
+import pytest
+
+from velum_engine.contract import Language
+from velum_engine.pii import PiiType, Span, find_pii
+
+PL = Language.PL
+
+
+def _types(words, language=PL):
+    return [(s.start, s.end, s.type) for s in find_pii(words, language)]
+
+
+def test_pesel_with_valid_checksum():
+    assert find_pii(["PESEL", "44051401359"], PL) == [Span(1, 2, PiiType.PESEL)]
+    assert find_pii(["PESEL", "44051401358"], PL) == []
+
+
+def test_pesel_split_by_spaces():
+    assert _types(["440514", "01359"]) == [(0, 2, PiiType.PESEL)]
+
+
+@pytest.mark.parametrize(
+    ("words", "span"),
+    [
+        (["tel", "601", "234", "567"], (1, 4)),
+        (["tel.", "601-234-567"], (1, 2)),
+        (["+48", "601234567"], (0, 2)),
+    ],
+)
+def test_phone_numbers(words, span):
+    assert _types(words) == [(*span, PiiType.TELEFON)]
+
+
+def test_email():
+    assert _types(["pisz:", "jan.kowalski@example.pl"]) == [(1, 2, PiiType.EMAIL)]
+
+
+def test_id_card_checksum():
+    assert _types(["dowód", "ABA300000"]) == [(1, 2, PiiType.DOKUMENT)]
+    assert _types(["dowód", "ABA300001"]) == []
+
+
+def test_passport_number():
+    assert _types(["paszport", "EA1234567"]) == [(1, 2, PiiType.DOKUMENT)]
+
+
+def test_iban_checksum():
+    iban = ["PL61", "1090", "1014", "0000", "0712", "1981", "2874"]
+    assert _types(["konto"] + iban) == [(1, 8, PiiType.KONTO)]
+    assert _types(["61109010140000071219812874"]) == [(0, 1, PiiType.KONTO)]
+    assert _types(["61109010140000071219812875"]) == []
+
+
+def test_street_address():
+    assert _types(["ul.", "Żółkiewska", "12"]) == [(0, 3, PiiType.ADRES)]
+    assert _types(["al.", "Jana", "Pawła", "II", "15/3", "Kraków"]) == [(0, 5, PiiType.ADRES)]
+
+
+def test_postal_code_with_city():
+    assert _types(["30-059", "Kraków"]) == [(0, 2, PiiType.ADRES)]
+
+
+def test_birth_date():
+    assert _types(["ur.", "14.05.1944"]) == [(0, 2, PiiType.DATA_URODZENIA)]
+    assert _types(["termin", "14.05.1944"]) == []
+
+
+def test_person_name_pl():
+    assert _types(["Grzegorz", "Brzęczyszczykiewicz"]) == [(0, 2, PiiType.IMIE_NAZWISKO)]
+
+
+def test_person_name_en():
+    assert _types(["Anna", "Nowak"], Language.EN) == [(0, 2, PiiType.IMIE_NAZWISKO)]
+
+
+def test_auto_language_uses_both_models():
+    assert _types(["Anna", "Nowak"], Language.AUTO) == [(0, 2, PiiType.IMIE_NAZWISKO)]
+
+
+def test_plain_text_has_no_pii():
+    assert find_pii(["Apteka", "Zdrowie", "czynne", "8-20"], PL) == []
+
+
+def test_spans_do_not_overlap():
+    spans = find_pii(["Jan", "Kowalski", "PESEL", "44051401359", "tel", "601234567"], PL)
+    assert [(s.start, s.end) for s in spans] == [(0, 2), (3, 4), (5, 6)]
+    assert [s.type for s in spans] == [PiiType.IMIE_NAZWISKO, PiiType.PESEL, PiiType.TELEFON]
+
+
+def test_empty_input():
+    assert find_pii([], PL) == []
