@@ -2,7 +2,6 @@
 tekst z danymi osobowymi i tablica. Materiał powstaje ze zdjęcia grupowego InsightFace."""
 
 import io
-from dataclasses import replace
 
 import av
 import cv2
@@ -213,10 +212,9 @@ def test_text_and_plate_masked(settings):
     (line,) = TextDetector(settings).detect(text)
     label, number = line.words
 
-    # Syntetyczna tablica dostaje od modelu ok. 0,26 przed kompresją i 0,23 po niej.
-    lenient = replace(settings, plate_threshold=0.15)
+    # Domyślny próg: syntetyczna tablica dostaje po kompresji H.264 ok. 0,23.
     result, _source, output = _process(
-        lenient, frames, _config(Category.TEKST), width=1920, height=1080
+        settings, frames, _config(Category.TEKST), width=1920, height=1080
     )
 
     assert {t.category for t in result.tracks} == {TrackCategory.TEKST, TrackCategory.TABLICA}

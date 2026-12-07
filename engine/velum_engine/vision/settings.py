@@ -21,7 +21,9 @@ class VisionSettings:
     # zmniejszane o połowę, więc odpowiednik takiej twarzy (48 px) też ma 24 px.
     face_det_size: int = 1920
     face_threshold: float = 0.5
-    plate_threshold: float = 0.25
+    # Zasada ostrożności: tablica w materiale po kompresji H.264 dostaje od YOLOv9 ok. 0,23,
+    # więc próg leży wyraźnie niżej; nadmiarową maskę redaktor wyłączy na podglądzie.
+    plate_threshold: float = 0.15
     text_threshold: float = 0.5
     # Rozpoznanie reportera (WF-14, NF-06): od ``accept`` odsłonięty, od ``review`` do
     # sprawdzenia przez redaktora (zamaskowany), poniżej osoba postronna.
