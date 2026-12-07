@@ -125,6 +125,13 @@ def test_too_many_open_uploads(uploads, owner):
     assert _error(lambda: uploads.create(owner, "wywiad.mp4", 10)).status == 429
 
 
+def test_checked_but_unused_uploads_count_towards_limit(uploads, owner):
+    # Sprawdzone wysyłki bez zadania też zajmują dysk, więc nie można ich gromadzić bez końca.
+    for _ in range(20):
+        uploads.complete(_send(uploads, owner, _media()).id, owner, ip=None)
+    assert _error(lambda: uploads.create(owner, "wywiad.mp4", 10)).status == 429
+
+
 def test_complete_valid_mp4_stores_media(uploads, owner):
     upload = _send(uploads, owner, _media())
 

@@ -19,7 +19,8 @@ class Settings(BaseSettings):
     # Adres, pod którym użytkownicy otwierają aplikację (ochrona przed CSRF).
     public_origin: str = "https://localhost"
     enable_docs: bool = False
-    # Wysyłanie plików porcjami (WF-07): limit pliku, rozmiar porcji, liczba otwartych wysyłek.
+    # Wysyłanie plików porcjami (WF-07): limit pliku, rozmiar porcji i liczba wysyłek
+    # użytkownika, z których nie powstało jeszcze zadanie (także już sprawdzonych).
     max_upload_bytes: int = 32 * 1024**3
     upload_chunk_bytes: int = 8 * 1024**2
     max_open_uploads: int = 20

@@ -80,10 +80,10 @@ class UploadStore:
             raise UploadError(422, "Plik jest pusty")
         if size > self.settings.max_upload_bytes:
             raise UploadError(413, "Plik jest za duży")
+        # Liczą się także wysyłki sprawdzone, z których nie utworzono jeszcze zadania: zajmują
+        # dysk tak samo jak niedokończone, a znikają dopiero po 24 h.
         open_count = self.db.scalar(
-            select(func.count())
-            .select_from(Upload)
-            .where(Upload.owner_id == owner.id, Upload.media.is_(None))
+            select(func.count()).select_from(Upload).where(Upload.owner_id == owner.id)
         )
         if open_count >= self.settings.max_open_uploads:
             raise UploadError(429, "Za dużo rozpoczętych wysyłek")
