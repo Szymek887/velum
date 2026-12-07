@@ -1,0 +1,118 @@
+from velum_engine.vision.geometry import Detection
+from velum_engine.vision.tracking import ObjectTracker
+
+FPS = 25
+W, H = 1280, 720
+
+
+def _tracker(**kw) -> ObjectTracker:
+    return ObjectTracker(FPS, W, H, threshold=kw.pop("threshold", 0.5), **kw)
+
+
+def _face(frame: int, *, x0: float = 100, score: float = 0.9, payload=None) -> Detection:
+    x = x0 + 2 * frame
+    return Detection(x, 100, x + 60, 180, score, payload)
+
+
+def _frames(obj) -> list[int]:
+    return [b.frame for b in obj.boxes]
+
+
+def test_occlusion_half_second_keeps_mask():
+    t = _tracker()
+    for f in range(61):
+        t.update(f, [_face(f)] if f <= 20 or f >= 33 else [])
+
+    objects = t.finish(61)
+
+    assert len(objects) == 1
+    obj = objects[0]
+    assert _frames(obj) == list(range(61))
+    box27 = obj.boxes[27]
+    assert obj.boxes[20].x < box27.x < obj.boxes[33].x
+
+
+def test_gap_over_one_second_splits_track():
+    t = _tracker()
+    for f in range(100):
+        t.update(f, [_face(0)] if f < 20 or f >= 60 else [])
+
+    objects = t.finish(100)
+
+    assert len(objects) == 2
+    covered = sorted(f for o in objects for f in _frames(o))
+    assert covered == list(range(20)) + list(range(60, 100))
+
+
+def test_unconfirmed_detection_is_kept():
+    t = _tracker()
+    for f in range(10):
+        t.update(f, [_face(0)] if f == 4 else [])
+
+    objects = t.finish(10)
+
+    assert [_frames(o) for o in objects] == [[4]]
+
+
+def test_low_confidence_detection_is_kept():
+    t = _tracker(threshold=0.5)
+    for f in range(10):
+        t.update(f, [_face(f, score=0.5)])
+
+    objects = t.finish(10)
+
+    assert sorted(f for o in objects for f in _frames(o)) == list(range(10))
+
+
+def test_stride_pads_track_ends():
+    t = _tracker(stride=5)
+    for f in range(0, 30, 5):
+        t.update(f, [_face(f)] if f in (10, 15, 20) else [])
+
+    objects = t.finish(30)
+
+    assert [_frames(o) for o in objects] == [list(range(6, 25))]
+
+
+def test_track_ends_clipped_to_material():
+    t = _tracker(stride=5)
+    t.update(0, [_face(0)])
+    t.update(5, [_face(5)])
+
+    objects = t.finish(7)
+
+    assert _frames(objects[0]) == list(range(7))
+
+
+def test_two_objects_stay_separate():
+    t = _tracker()
+    for f in range(30):
+        t.update(f, [_face(f, x0=100), Detection(900 - 2 * f, 400, 960 - 2 * f, 480, 0.9)])
+
+    objects = t.finish(30)
+
+    assert len(objects) == 2
+    assert all(_frames(o) == list(range(30)) for o in objects)
+
+
+def test_samples_keep_best_scores():
+    t = _tracker(keep_samples=2)
+    scores = [0.6, 0.95, 0.7, 0.9, 0.8]
+    for f, s in enumerate(scores):
+        t.update(f, [_face(f, score=s, payload=f"p{f}")])
+
+    (obj,) = t.finish(5)
+
+    assert sorted(obj.samples) == ["p1", "p3"]
+    assert obj.scores == scores
+
+
+def test_boxes_are_detector_boxes_not_smoothed():
+    t = _tracker()
+    dets = [Detection(100 + 7 * (f % 2), 100, 160, 180, 0.9) for f in range(6)]
+    for f, d in enumerate(dets):
+        t.update(f, [d])
+
+    (obj,) = t.finish(6)
+
+    assert [b.x for b in obj.boxes] == [100, 107, 100, 107, 100, 107]
