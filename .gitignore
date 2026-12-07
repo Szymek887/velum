@@ -14,8 +14,9 @@ dist/
 .env
 secrets/
 
-# Dane lokalne (nagrania, sejf, wyniki)
+# Dane lokalne (nagrania, sejf, wyniki) i pobrane modele
 data/
+.models/
 
 # IDE
 .idea/

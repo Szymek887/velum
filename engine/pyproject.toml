@@ -3,7 +3,25 @@ name = "velum-engine"
 version = "0.1.0"
 description = "Silnik anonimizacji Velum: media, obraz, dźwięk"
 requires-python = ">=3.12,<3.13"
-dependencies = ["av>=19", "numpy>=2"]
+dependencies = [
+    "av>=19",
+    "numpy>=2",
+    # Analiza obrazu (M4): gotowe modele uruchamiane przez onnxruntime.
+    "onnxruntime>=1.20",
+    "insightface>=2.1",
+    "open-image-models>=0.6",
+    "rapidocr>=3.10",
+    "trackers>=2.7",
+    "opencv-python-headless>=4.10",
+    # Dane osobowe w tekście (M4 i M5).
+    "spacy>=3.8,<3.9",
+    "pl-core-news-sm",
+    "en-core-web-sm",
+]
+
+[tool.uv.sources]
+pl-core-news-sm = { url = "https://github.com/explosion/spacy-models/releases/download/pl_core_news_sm-3.8.0/pl_core_news_sm-3.8.0-py3-none-any.whl" }
+en-core-web-sm = { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl" }
 
 [build-system]
 requires = ["hatchling"]
