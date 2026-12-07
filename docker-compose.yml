@@ -8,6 +8,10 @@ x-backend-env: &backend-env
   VELUM_DATA_DIR: /data
   # Adres aplikacji w przeglądarce (ochrona przed CSRF).
   VELUM_PUBLIC_ORIGIN: https://${VELUM_DOMAIN:-localhost}
+  # Po tylu sekundach bez znaku życia watchdog ponawia przerwane zadanie (NF-19).
+  VELUM_JOB_STALE_S: ${VELUM_JOB_STALE_S:-300}
+  # Po tylu sekundach oczekiwania w kolejce watchdog wysyła zlecenie ponownie (zagubione w Redis).
+  VELUM_JOB_REQUEUE_S: ${VELUM_JOB_REQUEUE_S:-3600}
 
 services:
   db:
@@ -67,10 +71,12 @@ services:
 
   worker:
     # Ten sam obraz co backend; budowany raz przez usługę backend.
+    # Analiza i render: najwyżej 3 zadania naraz.
     image: velum-backend:dev
     pull_policy: never
     restart: unless-stopped
-    command: ["celery", "-A", "app.worker", "worker", "--concurrency=3", "--loglevel=info"]
+    command:
+      ["celery", "-A", "app.worker", "worker", "-Q", "processing,celery", "--concurrency=3", "--loglevel=info"]
     # Czas na łagodne zakończenie bieżących zadań przy zatrzymaniu.
     stop_grace_period: 60s
     environment: *backend-env
@@ -84,8 +90,28 @@ services:
       redis:
         condition: service_healthy
 
+  maintenance:
+    # Zadania porządkowe (retencja, watchdog) w osobnym workerze, żeby długie analizy
+    # nie opóźniały usuwania danych (NF-14).
+    image: velum-backend:dev
+    pull_policy: never
+    restart: unless-stopped
+    command:
+      ["celery", "-A", "app.worker", "worker", "-Q", "maintenance", "--concurrency=1", "--loglevel=info"]
+    stop_grace_period: 30s
+    environment: *backend-env
+    secrets:
+      - velum_master_key
+    volumes:
+      - velum-data:/data
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
   scheduler:
-    # Celery beat: co 30 s zleca workerowi usuwanie danych po upływie retencji (WF-37).
+    # Celery beat: co 30 s zleca usuwanie danych po upływie retencji (WF-37), co 60 s watchdoga.
     # Tylko wysyła zadania, więc nie potrzebuje klucza głównego ani wolumenu danych.
     image: velum-backend:dev
     pull_policy: never

@@ -3,7 +3,7 @@ name = "velum-engine"
 version = "0.1.0"
 description = "Silnik anonimizacji Velum: media, obraz, dźwięk"
 requires-python = ">=3.12,<3.13"
-dependencies = []
+dependencies = ["av>=19", "numpy>=2"]
 
 [build-system]
 requires = ["hatchling"]

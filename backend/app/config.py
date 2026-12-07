@@ -3,6 +3,7 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -18,6 +19,25 @@ class Settings(BaseSettings):
     # Adres, pod którym użytkownicy otwierają aplikację (ochrona przed CSRF).
     public_origin: str = "https://localhost"
     enable_docs: bool = False
+    # Wysyłanie plików porcjami (WF-07): limit pliku, rozmiar porcji i liczba wysyłek
+    # użytkownika, z których nie powstało jeszcze zadanie (także już sprawdzonych).
+    max_upload_bytes: int = 32 * 1024**3
+    upload_chunk_bytes: int = 8 * 1024**2
+    max_open_uploads: int = 20
+    # Ponawianie zadań przerwanych awarią workera (NF-19) i jakość kodowania wyniku.
+    job_stale_s: int = 300
+    job_max_attempts: int = 3
+    # Po takim czasie oczekiwania zlecenie uznaje się za zagubione i wysyła ponownie.
+    job_requeue_s: int = 3600
+    encoder_preset: str = "fast"
+
+    @field_validator("upload_chunk_bytes")
+    @classmethod
+    def _chunk_aligned(cls, value: int) -> int:
+        # Porcje szyfrowania mają 1 MiB, więc porcja wysyłki musi być ich wielokrotnością.
+        if value <= 0 or value % (1024 * 1024):
+            raise ValueError("Rozmiar porcji wysyłki musi być wielokrotnością 1 MiB")
+        return value
 
 
 @lru_cache

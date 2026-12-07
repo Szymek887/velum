@@ -36,8 +36,10 @@ def _job_in_review(db, vault, owner, *, retention_s: int) -> Job:
 
 
 def _approved_job(db, vault, owner, *, retention_s: int) -> Job:
+    """Zadanie zatwierdzone, którego wynik został już wyrenderowany."""
     job = _job_in_review(db, vault, owner, retention_s=retention_s)
     jobs.approve(job)
+    job.status = JobStatus.GOTOWE
     db.commit()
     return job
 
@@ -69,7 +71,40 @@ def test_data_deleted_within_a_minute_after_5_second_retention(
     assert not _job_dir(tmp_path, job).exists()
     kept = db.get(Job, job.id)
     assert kept is not None
-    assert kept.status == JobStatus.ZATWIERDZONE
+    assert kept.status == JobStatus.GOTOWE
+
+
+@pytest.mark.parametrize("status", [JobStatus.ZATWIERDZONE, JobStatus.EKSPORT])
+def test_original_kept_until_export_finishes(db, vault, owner, frozen_clock, tmp_path, status):
+    # Rozdz. 7.2: oryginał jest potrzebny do eksportu; render czekający w kolejce nie może
+    # go stracić, nawet gdy retencja już minęła.
+    job = _approved_job(db, vault, owner, retention_s=5)
+    job.status = status
+    db.commit()
+    frozen_clock.advance(timedelta(minutes=10))
+
+    assert sweep(db, vault).shredded == 0
+    assert _job_dir(tmp_path, job).exists()
+
+    job.status = JobStatus.GOTOWE
+    db.commit()
+    assert sweep(db, vault).shredded == 1
+
+
+def test_failed_job_data_deleted_after_retention(db, vault, owner, frozen_clock, tmp_path):
+    # Zadanie w stanie błędu nie może trzymać oryginału bez końca (rozdz. 1, NF-14).
+    job = make_job(db, owner=owner, status=JobStatus.ANALIZA, retention_s=60)
+    vault.create(job)
+    vault.write_original(job.id, io.BytesIO(ORIGINAL))
+    jobs.mark_failed(job)
+    db.commit()
+    assert job.status == JobStatus.BLAD
+
+    frozen_clock.advance(timedelta(seconds=59))
+    assert sweep(db, vault).shredded == 0
+    frozen_clock.advance(timedelta(seconds=31))
+    assert sweep(db, vault).shredded == 1
+    assert not _job_dir(tmp_path, job).exists()
 
 
 def test_data_kept_until_7_day_retention_ends(db, vault, owner, frozen_clock, tmp_path):
@@ -211,6 +246,11 @@ def test_retention_sweep_task_runs_sweep(db, owner, frozen_clock, tmp_path, monk
 
     result = app.tasks.retention_sweep.apply().get()
 
-    assert result == {"expired_reviews": 0, "shredded": 1, "orphans_removed": 0}
+    assert result == {
+        "expired_reviews": 0,
+        "shredded": 1,
+        "orphans_removed": 0,
+        "uploads_removed": 0,
+    }
     db.expire_all()
     assert db.get(VaultEntry, job.id) is None

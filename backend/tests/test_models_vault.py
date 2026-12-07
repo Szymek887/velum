@@ -27,7 +27,7 @@ def _owner(db) -> User:
 
 
 def _job(owner: User, retention_s: int = DEFAULT_RETENTION_S) -> Job:
-    return Job(owner_id=owner.id, type=JobType.PLIK, retention_s=retention_s)
+    return Job(owner_id=owner.id, type=JobType.PLIK, retention_s=retention_s, source="a.mp4")
 
 
 def test_job_defaults(db):

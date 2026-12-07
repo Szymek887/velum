@@ -9,9 +9,10 @@ from datetime import timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import audit, clock, jobs
+from app import analysis_store, audit, clock, jobs
 from app.audit import Action
 from app.models import RETENTION_MIN_S, Job, JobStatus, SystemSettings, VaultEntry
+from app.uploads import UploadStore
 from app.vault.service import ORPHAN_MIN_AGE_S, Vault
 
 logger = logging.getLogger(__name__)
@@ -20,9 +21,9 @@ logger = logging.getLogger(__name__)
 REVIEW_TIMEOUT = timedelta(days=7)
 SWEEP_INTERVAL_S = 30
 
-# Funkcje usuwające dane pośrednie zadania z bazy, wywoływane przed zniszczeniem klucza.
-# M4 dopisze ścieżki obiektów (Track), M5 transkrypcję (SpeechSegment).
-PURGE_HOOKS: list[Callable[[Session, uuid.UUID], None]] = []
+# Funkcje usuwające dane pośrednie zadania z bazy, wywoływane przed zniszczeniem klucza:
+# ścieżki obiektów (Track) i transkrypcja (SpeechSegment), rozdz. 7.2.
+PURGE_HOOKS: list[Callable[[Session, uuid.UUID], None]] = [analysis_store.purge]
 
 
 @dataclass(frozen=True)
@@ -30,6 +31,7 @@ class SweepReport:
     expired_reviews: int
     shredded: int
     orphans_removed: int
+    uploads_removed: int = 0
 
 
 def get_settings_row(db: Session, *, for_update: bool = False) -> SystemSettings:
@@ -83,6 +85,9 @@ def _shred_expired(db: Session, vault: Vault) -> int:
             select(Job.id)
             .join(VaultEntry, VaultEntry.job_id == Job.id)
             .where(Job.expires_at <= now)
+            # Oryginał jest potrzebny do eksportu (rozdz. 7.2): zatwierdzone zadanie czeka
+            # na koniec renderu, a jego dane znikają w pierwszym przebiegu po nim.
+            .where(Job.status.not_in([JobStatus.ZATWIERDZONE, JobStatus.EKSPORT]))
         )
     )
     db.rollback()
@@ -120,8 +125,12 @@ def sweep(db: Session, vault: Vault, *, orphan_min_age_s: float = ORPHAN_MIN_AGE
     """Jeden przebieg harmonogramu: wygaszanie zadań bez przeglądu, usuwanie danych, sprzątanie."""
     expired_reviews = _expire_unreviewed(db)
     shredded = _shred_expired(db, vault)
+    uploads_removed = UploadStore(db, vault.keys, vault.root).sweep_stale(clock.utcnow())
     orphans_removed = vault.sweep_orphans(min_age_s=orphan_min_age_s)
     db.rollback()
     return SweepReport(
-        expired_reviews=expired_reviews, shredded=shredded, orphans_removed=orphans_removed
+        expired_reviews=expired_reviews,
+        shredded=shredded,
+        orphans_removed=orphans_removed,
+        uploads_removed=uploads_removed,
     )

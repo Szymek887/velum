@@ -1,10 +1,12 @@
-"""Zadania okresowe uruchamiane przez Celery beat."""
+"""Zadania Celery: przetwarzanie materiału i zadania okresowe uruchamiane przez beat."""
 
 import logging
+import uuid
 from dataclasses import asdict
 
 from sqlalchemy.orm import Session
 
+from app import clock, processing
 from app.db import get_engine
 from app.retention import sweep
 from app.vault.service import get_vault
@@ -17,6 +19,33 @@ logger = logging.getLogger(__name__)
 def retention_sweep() -> dict[str, int]:
     with Session(get_engine(), expire_on_commit=False) as db:
         report = sweep(db, get_vault(db))
-    if report.expired_reviews or report.shredded or report.orphans_removed:
+    if any(asdict(report).values()):
         logger.info("Retencja: %s", report)
     return asdict(report)
+
+
+@celery_app.task(name="velum.jobs.analyze")
+def analyze_job(job_id: str, attempt: int) -> None:
+    with Session(get_engine(), expire_on_commit=False) as db:
+        processing.run_analysis(db, get_vault(db), uuid.UUID(job_id), attempt)
+
+
+@celery_app.task(name="velum.jobs.render")
+def render_job(job_id: str, attempt: int) -> None:
+    with Session(get_engine(), expire_on_commit=False) as db:
+        processing.run_render(db, get_vault(db), uuid.UUID(job_id), attempt)
+
+
+@celery_app.task(name="velum.maintenance.watchdog")
+def watchdog() -> int:
+    with Session(get_engine(), expire_on_commit=False) as db:
+        requeue = processing.watchdog(db, clock.utcnow())
+    for job_id, attempt, stage in requeue:
+        logger.warning("Ponawiam zadanie %s (%s, próba %s)", job_id, stage, attempt)
+        enqueue = processing.enqueue_analysis if stage == "analysis" else processing.enqueue_render
+        try:
+            enqueue(job_id, attempt)
+        except Exception:
+            # Następny przebieg po job_requeue_s spróbuje ponownie.
+            logger.exception("Nie udało się zakolejkować zadania %s", job_id)
+    return len(requeue)
