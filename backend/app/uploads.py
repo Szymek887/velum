@@ -106,7 +106,8 @@ class UploadStore:
     def get(self, upload_id: uuid.UUID, owner: User, *, lock: bool = False) -> Upload:
         query = select(Upload).where(Upload.id == upload_id)
         if lock:
-            query = query.with_for_update()
+            # Wartości z chwili blokady (np. ``received_bytes``), nie z wcześniejszego odczytu.
+            query = query.with_for_update().execution_options(populate_existing=True)
         upload = self.db.scalars(query).one_or_none()
         if upload is None or upload.owner_id != owner.id:
             raise UploadError(404, "Nie znaleziono wysyłki")

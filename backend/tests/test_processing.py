@@ -135,6 +135,26 @@ def test_superseded_during_analysis_stops_without_saving(db, vault, owner, froze
     assert _audit(db, "job.analyzed") == []
 
 
+def test_superseded_after_last_progress_write_stops_without_saving(db, vault, owner, _engine):
+    # Nowa próba powstaje po ostatnim zapisie postępu (zegar stoi, więc żadnego zapisu nie ma);
+    # wykrywa ją dopiero sprawdzenie numeru próby pod blokadą wiersza przed zapisem wyników.
+    job = _job(db, vault, owner, frames=10)
+
+    class LateTakeover(NullVideoAnalyzer):
+        def finish(self):
+            with Session(_engine) as other:
+                other.execute(update(Job).where(Job.id == job.id).values(attempt=2))
+                other.commit()
+            return [TrackResult(TrackCategory.TWARZ, [Box(0, 1, 2, 30, 40)], 0.8)]
+
+    processing.run_analysis(db, vault, job.id, 1, analyzers=_analyzers(LateTakeover()))
+
+    db.expire_all()
+    assert db.get(Job, job.id).status == JobStatus.ANALIZA
+    assert db.scalar(select(func.count()).select_from(Track)) == 0
+    assert _audit(db, "job.analyzed") == []
+
+
 def test_failure_marks_job_as_error(db, vault, owner, tmp_path):
     job = _job(db, vault, owner)
     path = tmp_path / "vault" / str(job.id) / "original.enc"

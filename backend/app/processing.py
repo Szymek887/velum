@@ -66,8 +66,15 @@ def enqueue_render(job_id: uuid.UUID, attempt: int) -> None:
     celery_app.send_task("velum.jobs.render", args=[str(job_id), attempt])
 
 
+def _locked(query):
+    # Obiekt z mapy tożsamości sesji ma wartości sprzed blokady (sesje workera nie wygaszają
+    # obiektów przy commit). Bez odświeżenia numer próby zmieniony przez watchdog byłby
+    # niewidoczny i przestarzała próba zapisałaby swoje wyniki.
+    return query.execution_options(populate_existing=True)
+
+
 def _lock(db: Session, job_id: uuid.UUID) -> Job | None:
-    return db.scalars(select(Job).where(Job.id == job_id).with_for_update()).one_or_none()
+    return db.scalars(_locked(select(Job).where(Job.id == job_id).with_for_update())).one_or_none()
 
 
 def claim(
@@ -264,7 +271,7 @@ _STAGE = {JobStatus.W_KOLEJCE: "analysis", JobStatus.ZATWIERDZONE: "render"}
 
 def _lock_skip(db: Session, job_id: uuid.UUID) -> Job | None:
     query = select(Job).where(Job.id == job_id).with_for_update(skip_locked=True)
-    return db.scalars(query).one_or_none()
+    return db.scalars(_locked(query)).one_or_none()
 
 
 def _requeue_stale(db: Session, now: datetime) -> list[tuple[uuid.UUID, int, str]]:

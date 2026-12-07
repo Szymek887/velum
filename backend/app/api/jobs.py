@@ -324,7 +324,9 @@ Reviewer = Annotated[User, Depends(require_roles(Role.REDAKTOR))]
 
 
 def _locked_job(db: Session, job_id: uuid.UUID) -> Job:
-    job = db.scalars(select(Job).where(Job.id == job_id).with_for_update()).one_or_none()
+    query = select(Job).where(Job.id == job_id).with_for_update()
+    # Wartości z chwili blokady, nie z wcześniejszego odczytu w tej samej sesji.
+    job = db.scalars(query.execution_options(populate_existing=True)).one_or_none()
     if job is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, NOT_FOUND)
     return job
