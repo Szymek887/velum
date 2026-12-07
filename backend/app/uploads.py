@@ -186,9 +186,30 @@ class UploadStore:
         self.db.commit()
         return info
 
-    def discard(self, upload: Upload) -> None:
-        """Usuwa wysyłkę: najpierw klucz (``commit``), potem plik."""
+    def discard(
+        self,
+        upload: Upload,
+        *,
+        reason: str | None = None,
+        user_id: int | None = None,
+        ip: str | None = None,
+    ) -> None:
+        """Usuwa wysyłkę: najpierw klucz (``commit``), potem plik.
+
+        ``reason`` (``user`` albo ``expired``) dopisuje wpis audytu ``upload.deleted`` w tej
+        samej transakcji; odrzucenie przy walidacji ma własny wpis ``upload.rejected``.
+        """
         upload_id = upload.id
+        if reason is not None:
+            audit.record(
+                self.db,
+                Action.UPLOAD_DELETED,
+                user_id=user_id,
+                ip=ip,
+                object_type="upload",
+                object_id=upload_id,
+                details={"reason": reason},
+            )
         self.db.delete(upload)
         self.db.commit()
         shutil.rmtree(self._dir(upload_id), ignore_errors=True)
@@ -225,7 +246,7 @@ class UploadStore:
             if upload is None:
                 self.db.rollback()
                 continue
-            self.discard(upload)
+            self.discard(upload, reason="expired")
             removed += 1
         return removed
 

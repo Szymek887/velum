@@ -111,10 +111,13 @@ def test_extension_rejected_before_upload(client, operator):
     assert "MP4, MOV, MP3" in response.json()["detail"]
 
 
-def test_delete_upload(client, operator):
+def test_delete_upload(client, db, operator):
     upload_id = client.post("/api/uploads", json={"filename": "w.mp4", "size": 10}).json()["id"]
     assert client.delete(f"/api/uploads/{upload_id}").status_code == 204
     assert client.get(f"/api/uploads/{upload_id}").status_code == 404
+    entry = db.scalars(select(AuditLog).where(AuditLog.action == "upload.deleted")).one()
+    assert (entry.object_id, entry.user_id) == (upload_id, operator.id)
+    assert entry.details == {"reason": "user"}
 
 
 def test_anonymous_rejected(client):

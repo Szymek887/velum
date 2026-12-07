@@ -179,6 +179,9 @@ def test_stale_upload_removed_after_24h(uploads, owner, db, tmp_path, frozen_clo
 
     assert db.get(Upload, upload.id) is None
     assert not _upload_dir(tmp_path, upload).exists()
+    entry = db.scalars(select(AuditLog).where(AuditLog.action == "upload.deleted")).one()
+    assert (entry.object_id, entry.user_id) == (str(upload.id), None)
+    assert entry.details == {"reason": "expired"}
 
 
 def test_promote_moves_file_into_vault(uploads, owner, db, tmp_path):

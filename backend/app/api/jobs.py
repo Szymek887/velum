@@ -398,11 +398,23 @@ def _result(db: Session, job_id: uuid.UUID, user: User) -> ResultFile:
 
 
 @router.get("/{job_id}/result")
-def download_result(job_id: uuid.UUID, user: Viewer, db: DbSession) -> FileResponse:
+def download_result(
+    job_id: uuid.UUID, request: Request, user: Viewer, db: DbSession
+) -> FileResponse:
     result = _result(db, job_id, user)
     path = get_settings().data_dir / result.path
     if not path.is_file():
         raise HTTPException(status.HTTP_404_NOT_FOUND, RESULT_NOT_READY)
+    # Bez nazwy pliku w szczegółach: może zawierać nazwisko (WF-43).
+    audit.record(
+        db,
+        Action.RESULT_DOWNLOADED,
+        user_id=user.id,
+        ip=client_ip(request),
+        object_type="job",
+        object_id=job_id,
+    )
+    db.commit()
     return FileResponse(path, filename=result.filename, media_type="application/octet-stream")
 
 

@@ -132,9 +132,14 @@ def complete_upload(
 
 
 @router.delete("/{upload_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_upload(upload_id: uuid.UUID, user: Uploader, store: Store) -> Response:
+def delete_upload(upload_id: uuid.UUID, request: Request, user: Uploader, store: Store) -> Response:
     try:
-        store.discard(store.get(upload_id, user))
+        store.discard(
+            store.get(upload_id, user, lock=True),
+            reason="user",
+            user_id=user.id,
+            ip=client_ip(request),
+        )
     except UploadError as error:
         raise _http(error) from None
     return Response(status_code=status.HTTP_204_NO_CONTENT)

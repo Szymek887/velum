@@ -131,6 +131,9 @@ def test_result_download_name(client, db, operator, redaktor, rendered, frozen_c
     assert response.status_code == 200
     assert "wywiad_rynek_0312_anon_20261205.mp4" in response.headers["content-disposition"]
     assert response.content == (get_vault(db).root / db.get(ResultFile, job.id).path).read_bytes()
+    downloaded = _audit(db, "result.downloaded")
+    assert [(e.object_id, e.user_id) for e in downloaded] == [(str(job.id), operator.id)]
+    assert "wywiad" not in str(downloaded[0].details)
     detail = client.get(f"/api/jobs/{job.id}").json()
     assert detail["status"] == "gotowe"
     assert detail["result"]["filename"] == "wywiad_rynek_0312_anon_20261205.mp4"
