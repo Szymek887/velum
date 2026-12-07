@@ -6,6 +6,7 @@ a nie z żądania.
 """
 
 import logging
+import shutil
 import uuid
 from collections.abc import Callable
 from datetime import datetime
@@ -398,7 +399,6 @@ def download_result(job_id: uuid.UUID, user: Viewer, db: DbSession) -> FileRespo
 @router.delete("/{job_id}/result", status_code=status.HTTP_204_NO_CONTENT)
 def delete_result(job_id: uuid.UUID, request: Request, user: Viewer, db: DbSession) -> Response:
     result = _result(db, job_id, user)
-    path = get_settings().data_dir / result.path
     db.delete(result)
     audit.record(
         db,
@@ -409,5 +409,6 @@ def delete_result(job_id: uuid.UUID, request: Request, user: Viewer, db: DbSessi
         object_id=job_id,
     )
     db.commit()
-    path.unlink(missing_ok=True)
+    # Cały katalog wyników zadania, razem z ewentualnymi pozostałościami starszych prób.
+    shutil.rmtree(processing.results_dir(get_settings().data_dir, job_id), ignore_errors=True)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

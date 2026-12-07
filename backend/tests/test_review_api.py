@@ -157,6 +157,8 @@ def test_delete_result(client, db, operator, redaktor, rendered):
     db.expire_all()
     assert db.get(ResultFile, job.id) is None
     assert not path.exists()
+    # Katalog wyników zadania znika w całości, razem z katalogiem próby.
+    assert not path.parent.parent.exists()
     assert db.get(Job, job.id) is not None
     assert len(_audit(db, "result.deleted")) == 1
     assert client.get(f"/api/jobs/{job.id}/result").status_code == 404

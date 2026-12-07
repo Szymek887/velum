@@ -183,7 +183,7 @@ def test_long_source_name_still_renders(db, vault, owner, tmp_path, frozen_clock
 
 def test_stale_failed_render_keeps_newer_result(db, vault, owner, tmp_path, _engine, monkeypatch):
     job = _approved(db, vault, owner)
-    newer = tmp_path / "results" / str(job.id) / "result.mp4"
+    newer = tmp_path / "results" / str(job.id) / "3" / "result.mp4"
 
     def render_overtaken(source, info, tracks, style, dst, **kwargs):
         # W trakcie tej próby watchdog zlecił nową, która zdążyła zapisać wynik.
@@ -201,3 +201,45 @@ def test_stale_failed_render_keeps_newer_result(db, vault, owner, tmp_path, _eng
     assert newer.read_bytes() == b"wynik nowszej proby"
     db.expire_all()
     assert db.get(Job, job.id).status == JobStatus.EKSPORT
+
+
+def test_superseded_render_does_not_touch_newer_attempt(
+    db, vault, owner, tmp_path, _engine, monkeypatch
+):
+    job = _approved(db, vault, owner)
+    newer = tmp_path / "results" / str(job.id) / "3" / "result.mp4.part"
+
+    def render_overtaken(source, info, tracks, style, dst, **kwargs):
+        # Stara próba kończy render, ale w międzyczasie watchdog zlecił nową, która już pisze.
+        newer.parent.mkdir(parents=True, exist_ok=True)
+        newer.write_bytes(b"nowsza proba w toku")
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_bytes(b"wynik starej proby")
+        with Session(_engine) as other:
+            other.execute(
+                update(Job).where(Job.id == job.id).values(attempt=3, status=JobStatus.EKSPORT)
+            )
+            other.commit()
+
+    monkeypatch.setattr(processing, "render", render_overtaken)
+
+    processing.run_render(db, vault, job.id, 2)
+
+    assert newer.read_bytes() == b"nowsza proba w toku"
+    assert not (tmp_path / "results" / str(job.id) / "2").exists()
+    db.expire_all()
+    assert db.get(ResultFile, job.id) is None
+
+
+def test_render_removes_leftovers_of_older_attempts(db, vault, owner, tmp_path):
+    job = _approved(db, vault, owner)
+    leftover = tmp_path / "results" / str(job.id) / "1" / "result.mp4.part"
+    leftover.parent.mkdir(parents=True)
+    leftover.write_bytes(b"po zabitym workerze")
+
+    processing.run_render(db, vault, job.id, 2)
+
+    db.expire_all()
+    result = db.get(ResultFile, job.id)
+    assert result.path == f"results/{job.id}/2/result.mp4"
+    assert [p.name for p in (tmp_path / "results" / str(job.id)).iterdir()] == ["2"]

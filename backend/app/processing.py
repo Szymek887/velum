@@ -205,18 +205,38 @@ def results_dir(root: Path, job_id: uuid.UUID) -> Path:
     return root / "results" / str(job_id)
 
 
+def attempt_dir(root: Path, job_id: uuid.UUID, attempt: int) -> Path:
+    """Katalog jednej próby renderu. Każda próba pisze i sprząta wyłącznie u siebie, więc
+    przestarzała próba nie usunie ani nie podmieni pliku próby aktualnej."""
+    return results_dir(root, job_id) / str(attempt)
+
+
+def _remove_older_attempts(root: Path, job_id: uuid.UUID, attempt: int) -> None:
+    """Usuwa pozostałości wcześniejszych prób (np. ``.part`` po zabitym workerze).
+
+    Tylko starszych: spóźniona próba nie może skasować katalogu próby nowszej.
+    """
+    base = results_dir(root, job_id)
+    if not base.is_dir():
+        return
+    for path in base.iterdir():
+        if path.is_dir() and path.name.isdigit() and int(path.name) < attempt:
+            shutil.rmtree(path, ignore_errors=True)
+
+
 def run_render(db: Session, vault: Vault, job_id: uuid.UUID, attempt: int) -> None:
     """Renderuje wynik zatwierdzonego zadania (WF-26); zadania niezatwierdzonego nie rusza."""
     job = claim(db, job_id, attempt, {JobStatus.ZATWIERDZONE}, JobStatus.EKSPORT)
     if job is None:
         return
-    target_dir = results_dir(vault.root, job_id)
+    target_dir = attempt_dir(vault.root, job_id, attempt)
     try:
         info = MediaInfo.from_json(job.media)
         filename = result_filename(job.source, info, clock.utcnow())
         tracks = analysis_store.load_tracks(db, vault, job_id)
         db.rollback()
-        # Pozostałości po przerwanej próbie nie mogą trafić do wyniku.
+        # Pozostałości po przerwanych próbach nie mogą trafić do wyniku ani zostać na dysku.
+        _remove_older_attempts(vault.root, job_id, attempt)
         shutil.rmtree(target_dir, ignore_errors=True)
         # Na dysku stała nazwa: nazwa dla użytkownika trafia tylko do Content-Disposition,
         # więc długość ani znaki nazwy źródła nie mogą zepsuć zapisu.
@@ -254,11 +274,12 @@ def run_render(db: Session, vault: Vault, job_id: uuid.UUID, attempt: int) -> No
     except Superseded:
         db.rollback()
         logger.info("Próba %s zadania %s jest nieaktualna", attempt, job_id)
+        # Własny katalog próby: wynik aktualnej próby leży gdzie indziej.
+        shutil.rmtree(target_dir, ignore_errors=True)
     except Exception:
         logger.exception("Render zadania %s nie powiódł się", job_id)
-        # Katalog należy do aktualnej próby: przestarzała nie może skasować nowszego wyniku.
-        if fail(db, job_id, attempt, "render"):
-            shutil.rmtree(target_dir, ignore_errors=True)
+        fail(db, job_id, attempt, "render")
+        shutil.rmtree(target_dir, ignore_errors=True)
 
 
 # Stan, w którym zadanie wraca do kolejki po awarii, i etap do ponownego zlecenia.
