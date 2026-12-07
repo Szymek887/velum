@@ -2,7 +2,7 @@
 FROM python:3.12-slim
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ffmpeg \
+    && apt-get install -y --no-install-recommends ffmpeg libgl1 libglib2.0-0 \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=ghcr.io/astral-sh/uv:0.12 /uv /usr/local/bin/uv
@@ -18,6 +18,14 @@ COPY pyproject.toml uv.lock .python-version ./
 COPY backend/pyproject.toml backend/
 COPY engine/pyproject.toml engine/
 RUN uv sync --frozen --no-dev --package velum-backend --no-install-workspace
+
+# Gotowe modele (twarze, tablice) wbudowane w obraz przed kodem aplikacji, więc zmiana kodu
+# nie pobiera ich ponownie. Skrypt korzysta tylko z bibliotek zainstalowanych powyżej.
+ENV VELUM_MODELS_DIR=/opt/velum/models
+COPY engine/velum_engine/models.py /tmp/fetch_models.py
+RUN .venv/bin/python /tmp/fetch_models.py fetch "$VELUM_MODELS_DIR" \
+    && rm /tmp/fetch_models.py \
+    && chmod -R a+rX /opt/velum
 
 COPY engine engine
 COPY backend backend
