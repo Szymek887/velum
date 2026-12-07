@@ -159,6 +159,8 @@ def test_migrated_check_constraints_have_model_names(db):
         "ck_uploads_size_positive",
         "ck_uploads_received_range",
         "ck_speech_segments_time_order",
+        "ck_reporter_profiles_name_length",
+        "ck_reporter_profiles_photo_count",
     } <= names
-    m3_tables = ("ck_jobs_", "ck_uploads_", "ck_tracks_", "ck_speech_segments_")
+    m3_tables = ("ck_jobs_", "ck_uploads_", "ck_tracks_", "ck_speech_segments_", "ck_reporter_")
     assert not [n for n in names if n.startswith(m3_tables) and "_ck_" in n]
