@@ -111,6 +111,25 @@ def test_garbage_rejected_as_unreadable():
     assert excinfo.value.code == "unreadable"
 
 
+def test_unexpected_read_error_rejected_as_unreadable(monkeypatch):
+    from velum_engine import media
+
+    def broken(fmt):
+        raise ValueError("nieoczekiwana wartość w pliku")
+
+    monkeypatch.setattr(media, "_inspect", broken)
+    with pytest.raises(MediaRejected) as excinfo:
+        probe(_media())
+    assert excinfo.value.code == "unreadable"
+
+
+def test_invalid_utf8_metadata_is_accepted():
+    # Tytuł zapisany w innym kodowaniu (np. Windows-1250) nie może odrzucić materiału.
+    data = _media(metadata={"title": "Kowalski"}).getvalue()
+    info = probe(io.BytesIO(data.replace(b"Kowalski", b"Kow\xb3ski\xff")))
+    assert info.container == Container.MP4
+
+
 def test_mpeg4_codec_in_mp4_rejected():
     error = _rejected(_media(video="mpeg4"))
     assert error.code == "video_codec"

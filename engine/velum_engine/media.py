@@ -5,12 +5,15 @@ Parametry pochodzą z zawartości pliku, nie z deklaracji klienta ani z rozszerz
 jawna treść nie musi trafiać na dysk.
 """
 
+import logging
 from fractions import Fraction
 from typing import BinaryIO
 
 import av
 
 from velum_engine.contract import AudioCodec, Container, MediaInfo, VideoCodec
+
+logger = logging.getLogger(__name__)
 
 EXTENSIONS: dict[Container, str] = {
     Container.MP4: "mp4",
@@ -74,15 +77,25 @@ def _duration(fmt: av.container.InputContainer, streams: list[av.stream.Stream])
 
 
 def probe(src: BinaryIO) -> MediaInfo:
-    """Odczytuje parametry materiału; zawsze przewija źródło na początek."""
+    """Odczytuje parametry materiału; zawsze przewija źródło na początek.
+
+    Plik pochodzi od użytkownika, więc każdy nieoczekiwany błąd odczytu (nie tylko błąd
+    FFmpeg) oznacza plik uszkodzony albo nieobsługiwany, a nie błąd serwera.
+    """
     src.seek(0)
     try:
         try:
             fmt = av.open(src)
-        except av.FFmpegError:
+        except (av.FFmpegError, ValueError, OverflowError, UnicodeError):
             raise MediaRejected("unreadable") from None
         with fmt:
-            return _inspect(fmt)
+            try:
+                return _inspect(fmt)
+            except MediaRejected:
+                raise
+            except (av.FFmpegError, ValueError, OverflowError, UnicodeError, ZeroDivisionError):
+                logger.warning("Nieoczekiwany błąd odczytu parametrów materiału", exc_info=True)
+                raise MediaRejected("unreadable") from None
     finally:
         src.seek(0)
 
