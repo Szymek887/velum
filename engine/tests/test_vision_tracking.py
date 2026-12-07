@@ -116,3 +116,27 @@ def test_boxes_are_detector_boxes_not_smoothed():
     (obj,) = t.finish(6)
 
     assert [b.x for b in obj.boxes] == [100, 107, 100, 107, 100, 107]
+
+
+def test_gap_just_under_one_second_keeps_mask():
+    # WF-13: luka 24 klatek przy 25 kl/s (0,96 s) nie może rozerwać ścieżki.
+    t = _tracker()
+    for f in range(60):
+        t.update(f, [_face(f)] if f <= 10 or f >= 35 else [])
+
+    objects = t.finish(60)
+
+    assert len(objects) == 1
+    assert _frames(objects[0]) == list(range(60))
+
+
+def test_gap_with_stride_keeps_mask():
+    # Analiza co 5. klatkę: zasłonięcie na 0,6 s nadal daje ciągłą maskę.
+    t = _tracker(stride=5)
+    for f in range(0, 80, 5):
+        t.update(f, [_face(f)] if f <= 20 or f >= 40 else [])
+
+    objects = t.finish(80)
+
+    assert len(objects) == 1
+    assert _frames(objects[0]) == list(range(80))

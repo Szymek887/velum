@@ -20,6 +20,8 @@ from velum_engine.vision.geometry import Detection, to_box
 
 # Najmniejsze pokrycie, przy którym niepotwierdzona detekcja dołącza do sąsiedniej ścieżki.
 ATTACH_IOU = 0.3
+# Czas życia zgubionej ścieżki: 1 s wyrażona w klatkach przy 30 kl/s (jednostka biblioteki).
+LOST_TRACK_BUFFER_30FPS = 30
 
 
 @dataclass
@@ -68,7 +70,9 @@ class ObjectTracker:
         # Luka do 1 s (WF-13), liczona w klatkach materiału.
         self.max_gap = math.ceil(fps) + self.stride
         self._tracker = ByteTrackTracker(
-            lost_track_buffer=math.ceil(fps / self.stride),
+            # trackers liczy bufor w klatkach przy 30 kl/s i sam przelicza go na frame_rate,
+            # więc 30 oznacza 1 s niezależnie od fps i stride.
+            lost_track_buffer=LOST_TRACK_BUFFER_30FPS,
             frame_rate=fps / self.stride,
             track_activation_threshold=threshold,
             high_conf_det_threshold=threshold,
