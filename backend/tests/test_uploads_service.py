@@ -192,10 +192,32 @@ def test_promote_moves_file_into_vault(uploads, owner, db, tmp_path):
 
     uploads.promote(upload, vault)
     db.commit()
+    uploads.finish_promote(upload.id)
 
     assert db.get(Upload, upload.id) is None
     assert not _upload_dir(tmp_path, upload).exists()
     with vault.original_reader(job.id) as reader:
+        assert reader.read() == data
+
+
+def test_undo_promote_returns_file_to_upload(uploads, owner, db, tmp_path):
+    data = _media()
+    upload = _send(uploads, owner, data)
+    uploads.complete(upload.id, owner, ip=None)
+    upload_id = upload.id
+    db.add(Job(id=upload_id, owner_id=owner.id, type=JobType.PLIK, retention_s=60, source="a.mp4"))
+    db.flush()
+    vault = Vault(db, KEYS, tmp_path)
+    uploads.promote(upload, vault)
+
+    # Commit się nie udał: transakcja wycofana, plik wraca do wysyłki.
+    db.rollback()
+    uploads.undo_promote(upload_id, vault)
+
+    upload = db.get(Upload, upload_id)
+    assert upload is not None and upload.media is not None
+    assert not (tmp_path / "vault" / str(upload_id)).exists()
+    with uploads.reader(upload) as reader:
         assert reader.read() == data
 
 

@@ -174,6 +174,18 @@ class Vault:
         self.db.flush()
         return entry
 
+    def release_adopted(self, job_id: uuid.UUID, dst_path: Path) -> None:
+        """Cofa ``adopt_original`` po wycofaniu transakcji: plik wraca na ``dst_path``.
+
+        Wołać po ``rollback`` (wpis sejfu nie istnieje w bazie). Brak pliku oznacza, że
+        przeniesienie się nie odbyło, więc nie ma czego cofać.
+        """
+        path = self._job_dir(job_id) / f"{ORIGINAL_NAME}.enc"
+        if path.is_file():
+            dst_path.parent.mkdir(parents=True, exist_ok=True)
+            os.replace(path, dst_path)
+        self._remove_dir(self._job_dir(job_id))
+
     def _seal_cipher(self, job_id: uuid.UUID) -> AESGCM:
         # Osobny klucz z klucza zadania, żeby nonce danych w bazie nie dzieliły przestrzeni
         # z nonce porcji plików.

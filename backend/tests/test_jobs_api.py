@@ -208,3 +208,32 @@ def test_queue_outage_does_not_fail_job_creation(client, db, operator):
     assert [r["job_id"] for r in results] == [first, second]
     # Zadania czekają; watchdog zleci je ponownie.
     assert all(db.get(Job, uuid.UUID(r["job_id"])).status == JobStatus.W_KOLEJCE for r in results)
+
+
+def test_failed_job_creation_keeps_upload_for_retry(client, db, operator, queued, monkeypatch):
+    from app.api import jobs as jobs_api
+
+    upload_id = _upload(client, _bytes())
+    real_record = jobs_api.audit.record
+
+    def failing_record(*args, **kwargs):
+        raise RuntimeError("awaria zapisu")
+
+    monkeypatch.setattr(jobs_api.audit, "record", failing_record)
+    failed = _create(client, [upload_id])
+
+    assert failed.status_code == 200, failed.text
+    assert failed.json()["results"][0]["error"] == "Nie udało się utworzyć zadania"
+    db.expire_all()
+    assert db.get(Job, uuid.UUID(upload_id)) is None
+    assert db.get(VaultEntry, uuid.UUID(upload_id)) is None
+    # Wysyłka nadal jest kompletna i sprawdzona, a jej plik wrócił na miejsce.
+    status = client.get(f"/api/uploads/{upload_id}").json()
+    assert status["complete"] is True
+
+    monkeypatch.setattr(jobs_api.audit, "record", real_record)
+    retried = _create(client, [upload_id])
+
+    assert retried.json()["results"][0]["job_id"] == upload_id
+    db.expire_all()
+    assert db.get(Job, uuid.UUID(upload_id)).status == JobStatus.W_KOLEJCE

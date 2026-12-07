@@ -216,24 +216,34 @@ def _create_job(
         attempt=1,
         stage_attempt=1,
     )
-    db.add(job)
-    db.flush()
-    store.promote(upload, get_vault(db))
-    audit.record(
-        db,
-        Action.JOB_CREATED,
-        user_id=user.id,
-        ip=ip,
-        object_type="job",
-        object_id=job.id,
-        details={
-            "batch_id": str(batch_id) if batch_id else None,
-            "container": info.container.value,
-            "categories": categories,
-        },
-    )
-    db.commit()
-    return FileResult(upload_id=upload.id, job_id=job.id)
+    upload_id = upload.id
+    vault = get_vault(db)
+    try:
+        db.add(job)
+        db.flush()
+        store.promote(upload, vault)
+        audit.record(
+            db,
+            Action.JOB_CREATED,
+            user_id=user.id,
+            ip=ip,
+            object_type="job",
+            object_id=job.id,
+            details={
+                "batch_id": str(batch_id) if batch_id else None,
+                "container": info.container.value,
+                "categories": categories,
+            },
+        )
+        db.commit()
+    except BaseException:
+        # Wysyłka wraca razem z plikiem, więc użytkownik może spróbować ponownie bez
+        # ponownego wysyłania materiału.
+        db.rollback()
+        store.undo_promote(upload_id, vault)
+        raise
+    store.finish_promote(upload_id)
+    return FileResult(upload_id=upload_id, job_id=job.id)
 
 
 @router.post("")

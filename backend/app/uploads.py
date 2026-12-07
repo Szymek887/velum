@@ -194,11 +194,21 @@ class UploadStore:
         shutil.rmtree(self._dir(upload_id), ignore_errors=True)
 
     def promote(self, upload: Upload, vault: Vault) -> None:
-        """Przenosi sprawdzony plik do sejfu zadania o tym samym id (bez ``commit``)."""
+        """Przenosi sprawdzony plik do sejfu zadania o tym samym id (bez ``commit``).
+
+        Po udanym ``commit`` wołający usuwa pusty katalog wysyłki (``finish_promote``),
+        a po błędzie wycofuje transakcję i przenosi plik z powrotem (``undo_promote``).
+        """
         vault.adopt_original(upload.id, upload.wrapped_key, self._part(upload.id))
         self.db.delete(upload)
         self.db.flush()
-        shutil.rmtree(self._dir(upload.id), ignore_errors=True)
+
+    def finish_promote(self, upload_id: uuid.UUID) -> None:
+        shutil.rmtree(self._dir(upload_id), ignore_errors=True)
+
+    def undo_promote(self, upload_id: uuid.UUID, vault: Vault) -> None:
+        """Po ``rollback``: plik wraca do wysyłki, która znów istnieje w bazie."""
+        vault.release_adopted(upload_id, self._part(upload_id))
 
     def sweep_stale(self, now: datetime) -> int:
         """Usuwa wysyłki bez aktywności od 24 h (porzucone albo niewykorzystane)."""
