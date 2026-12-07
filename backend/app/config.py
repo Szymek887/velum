@@ -6,6 +6,8 @@ from pathlib import Path
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from velum_engine.vision.settings import VisionSettings
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="VELUM_")
@@ -30,6 +32,13 @@ class Settings(BaseSettings):
     # Po takim czasie oczekiwania zlecenie uznaje się za zagubione i wysyła ponownie.
     job_requeue_s: int = 3600
     encoder_preset: str = "fast"
+    # Analiza obrazu (M4): katalog modeli, urządzenie, krok analizy klatek i progi
+    # rozpoznania reportera (WF-14, NF-06).
+    models_dir: Path = Path("/opt/velum/models")
+    device: str = "cpu"
+    vision_stride: int = 1
+    reporter_accept: float = 0.45
+    reporter_review: float = 0.30
 
     @field_validator("upload_chunk_bytes")
     @classmethod
@@ -38,6 +47,22 @@ class Settings(BaseSettings):
         if value <= 0 or value % (1024 * 1024):
             raise ValueError("Rozmiar porcji wysyłki musi być wielokrotnością 1 MiB")
         return value
+
+    @field_validator("vision_stride")
+    @classmethod
+    def _stride_positive(cls, value: int) -> int:
+        if value < 1:
+            raise ValueError("Krok analizy klatek musi być dodatni")
+        return value
+
+    def vision_settings(self) -> VisionSettings:
+        return VisionSettings(
+            models_dir=self.models_dir,
+            device=self.device,
+            stride=self.vision_stride,
+            reporter_accept=self.reporter_accept,
+            reporter_review=self.reporter_review,
+        )
 
 
 @lru_cache
