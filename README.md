@@ -41,11 +41,15 @@ Zadania Celery trafiają do dwóch kolejek obsługiwanych przez osobne kontenery
 - `processing` (usługa `worker`, najwyżej 3 zadania naraz): analiza materiału i render wyniku;
 - `maintenance` (usługa `maintenance`): retencja co 30 s i watchdog co 60 s.
 
-Worker zapisuje postęp, przewidywany czas do końca i znak życia (`heartbeat_at`) najwyżej co 2 s. Gdy znak życia zadania w stanie `analiza` lub `eksport` jest starszy niż `VELUM_JOB_STALE_S` (domyślnie 300 s), na przykład po zabiciu workera, watchdog zleca je ponownie. Po trzech nieudanych próbach zadanie przechodzi w stan `blad`. Każde zlecenie ma numer próby, więc spóźniona wiadomość ze starej próby niczego nie nadpisuje. Render uruchamia wyłącznie zatwierdzenie przez redaktora; wynik trafia do `results/<id zadania>/` na wolumenie `velum-data`.
+Worker zapisuje postęp, przewidywany czas do końca i znak życia (`heartbeat_at`) najwyżej co 2 s. Gdy znak życia zadania w stanie `analiza` lub `eksport` jest starszy niż `VELUM_JOB_STALE_S` (domyślnie 300 s), na przykład po zabiciu workera, watchdog zleca je ponownie. Analiza i render mają osobny limit trzech prób; gdy trzecia próba etapu też zostanie przerwana, zadanie przechodzi w stan `blad`. Błąd samego materiału (np. uszkodzony plik) daje `blad` od razu, bez ponawiania. Każde zlecenie ma numer próby, więc spóźniona wiadomość ze starej próby niczego nie nadpisuje.
+
+Zadanie czekające w kolejce (`w_kolejce` albo `zatwierdzone`) dłużej niż `VELUM_JOB_REQUEUE_S` (domyślnie 3600 s) dostaje to samo zlecenie jeszcze raz, na wypadek gdyby wiadomość zaginęła w drodze do Redis. Duplikat jest pomijany, więc przy długiej kolejce nic złego się nie dzieje.
+
+Render uruchamia wyłącznie zatwierdzenie przez redaktora. Każda próba renderu pisze do własnego katalogu `results/<id zadania>/<numer próby>/` na wolumenie `velum-data`, więc przerwana albo spóźniona próba nie uszkodzi wyniku próby aktualnej.
 
 ### Wgrywanie materiału przez API
 
-Plik (MP4, MOV, MP3, do 30 min) jest wysyłany porcjami i szyfrowany zaraz po odebraniu każdej porcji:
+Plik (MP4, MOV, MP3, do 30 min, obraz od 1280×720 do 3840×2160 o parzystych wymiarach, także pionowy) jest wysyłany porcjami i szyfrowany zaraz po odebraniu każdej porcji:
 
 1. `POST /api/uploads` z `{"filename": "...", "size": <bajty>}` zwraca `id` i `chunk_bytes` (8 MiB).
 2. `PUT /api/uploads/{id}` z nagłówkiem `Upload-Offset: <przesunięcie>` i treścią porcji. Każda porcja oprócz ostatniej musi mieć długość będącą wielokrotnością 1 MiB i nie większą niż `chunk_bytes`.
@@ -53,7 +57,9 @@ Plik (MP4, MOV, MP3, do 30 min) jest wysyłany porcjami i szyfrowany zaraz po od
 4. `POST /api/uploads/{id}/complete` sprawdza format, kodeki, rozdzielczość i długość. Plik niezgodny ze specyfikacją jest od razu usuwany, a odpowiedź 422 podaje przyczynę.
 5. `POST /api/jobs` z `{"upload_ids": [...], "categories": [...], ...}` tworzy zadania (do 10 plików w partii; każdy plik dostaje osobny wynik lub błąd).
 
-Stan zadania pokazuje `GET /api/jobs/{id}`. Redaktor zatwierdza je przez `POST /api/jobs/{id}/approve` albo odrzuca przez `POST /api/jobs/{id}/reject`. Gotowy wynik pobiera się przez `GET /api/jobs/{id}/result` (nazwa `<nazwa>_anon_<RRRRMMDD>.<rozszerzenie>`). Niedokończone wysyłki są usuwane po 24 godzinach.
+Stan zadania pokazuje `GET /api/jobs/{id}`. Redaktor zatwierdza je przez `POST /api/jobs/{id}/approve` albo odrzuca przez `POST /api/jobs/{id}/reject`. Gotowy wynik pobiera się przez `GET /api/jobs/{id}/result` (nazwa `<nazwa>_anon_<RRRRMMDD>.<rozszerzenie>`), a usuwa przez `DELETE /api/jobs/{id}/result`.
+
+Użytkownik może mieć najwyżej 20 wysyłek, z których nie powstało jeszcze zadanie (także już sprawdzonych). Wysyłka bez aktywności przez 24 godziny jest usuwana. Wysyłkę można też usunąć wcześniej przez `DELETE /api/uploads/{id}`. Usunięcie wysyłki, odrzucenie pliku, utworzenie i każda zmiana stanu zadania oraz pobranie i usunięcie wyniku trafiają do dziennika audytu (bez nazwy pliku).
 
 ### Aktualizacja z wersji M1
 
