@@ -101,14 +101,14 @@
   - `class AudioAnalyzer(Protocol)` z metodą `analyze(source: BinaryIO, info: MediaInfo, config: JobConfig, progress: Progress) -> list[SpeechSegment]`;
   - `NullVideoAnalyzer` i `NullAudioAnalyzer` zwracające puste listy i zliczające wywołania (`frames_seen: int`, `calls: int`).
 
-- [ ] **Krok 1:** testy:
+- [x] **Krok 1:** testy:
   - `test_media_info_json_roundtrip` (z `fps=Fraction(30000, 1001)`);
   - `test_enum_values_match_spec`: wartości enumów dosłownie jak w rozdz. 7.1, np. `[c.value for c in Category] == ["twarze", "tekst", "glos"]`; tak samo `TrackCategory`, `TrackSource`, `VideoCodec`, `AudioCodec`, `Container`, `Language`;
   - `test_null_analyzers_return_nothing`.
-- [ ] **Krok 2:** `uv run pytest engine/tests/test_contract.py -q` → FAIL (brak modułu).
-- [ ] **Krok 3:** implementacja, `uv lock` i `uv sync`.
-- [ ] **Krok 4:** → PASS.
-- [ ] **Krok 5:** commity: `build(engine): dodaj PyAV i numpy`, `feat(engine): dodaj kontrakt silnika i analizatory zastępcze`.
+- [x] **Krok 2:** `uv run pytest engine/tests/test_contract.py -q` → FAIL (brak modułu).
+- [x] **Krok 3:** implementacja, `uv lock` i `uv sync`.
+- [x] **Krok 4:** → PASS.
+- [x] **Krok 5:** commity: `build(engine): dodaj PyAV i numpy`, `feat(engine): dodaj kontrakt silnika i analizatory zastępcze`.
 
 ### Task 2: odczyt i walidacja mediów
 
@@ -147,7 +147,7 @@
   - Liczba ścieżek jest sprawdzana już w `probe`, bo `MediaInfo` jej nie przechowuje.
   - `EXTENSIONS: dict[Container, str] = {MP4: "mp4", MOV: "mov", MP3: "mp3"}`.
 
-- [ ] **Krok 1:** testy (`make_media` do `io.BytesIO`):
+- [x] **Krok 1:** testy (`make_media` do `io.BytesIO`):
   - `test_probe_mp4_h264_aac`: `MP4`, `H264`, `AAC`, 1280×720, `fps == 25`, `frame_count == 25`;
   - `test_probe_mov_h265_4k` (T-13, 12 klatek 3840×2160 `libx265`, `fmt="mov"`): `MOV`, `H265`;
   - `test_probe_mp3_with_cover_art` (`fmt="mp3"`, `video=None`, `audio="libmp3lame"`, `attached_pic=True`): `MP3`, `video_codec == BRAK`, `width is None`;
@@ -160,10 +160,10 @@
   - `test_mp4_without_video_rejected` (`video=None`): `code == "no_video"`;
   - `test_garbage_rejected_as_unreadable`: 1 MiB losowych bajtów oraz prawidłowy MP4 (domyślnie `moov` na końcu) obcięty do połowy → `code == "unreadable"`;
   - `test_mpeg4_codec_in_mp4_rejected`: `code == "video_codec"`.
-- [ ] **Krok 2:** → FAIL.
-- [ ] **Krok 3:** implementacja `testing.py`, potem `media.py`.
-- [ ] **Krok 4:** `uv run pytest engine/tests -q` → PASS.
-- [ ] **Krok 5:** commity: `test(engine): dodaj generator materiałów testowych`, `feat(engine): dodaj odczyt parametrów materiału`, `feat(engine): odrzucaj materiał niezgodny z WF-05 z komunikatem`.
+- [x] **Krok 2:** → FAIL.
+- [x] **Krok 3:** implementacja `testing.py`, potem `media.py`.
+- [x] **Krok 4:** `uv run pytest engine/tests -q` → PASS.
+- [x] **Krok 5:** commity: `test(engine): dodaj generator materiałów testowych`, `feat(engine): dodaj odczyt parametrów materiału`, `feat(engine): odrzucaj materiał niezgodny z WF-05 z komunikatem`.
 
 ### Task 3: maski obrazu
 
@@ -181,17 +181,17 @@
     - `WYPELNIENIE`: Y = `16 << (bit_depth - 8)`, U = V = `128 << (bit_depth - 8)`, czyli czerń;
     - `PIKSELIZACJA`: bok bloku `b = ceil(object_h / 5)` zaokrąglony w górę do parzystej; każdy blok Y (`b×b`) i U/V (`b/2×b/2`) przyjmuje średnią swoich wartości.
 
-- [ ] **Krok 1:** testy:
+- [x] **Krok 1:** testy:
   - `test_expand_grows_15_percent`: `Box(0, 100, 100, 200, 100)` w kadrze 1920×1080 → `(84, 92, 316, 208)`;
   - `test_expand_clips_and_aligns_to_even`: ramka przy krawędzi kadru, wszystkie współrzędne parzyste i w kadrze;
   - `test_expand_outside_frame_returns_none`;
   - `test_fill_covers_whole_rect_and_nothing_else` (8 i 10 bitów);
   - `test_pixelation_block_at_least_one_fifth_of_object_height` (WF-17): `object_h = 50` → bloki 10×10 w Y, każdy jednolity;
   - `test_pixelation_destroys_detail`: losowy szum w prostokącie, po pikselizacji liczba unikalnych wartości Y ≤ liczbie bloków.
-- [ ] **Krok 2:** → FAIL.
-- [ ] **Krok 3:** implementacja.
-- [ ] **Krok 4:** → PASS.
-- [ ] **Krok 5:** commit: `feat(engine): dodaj maski z wypełnieniem i pikselizacją (WF-17)`.
+- [x] **Krok 2:** → FAIL.
+- [x] **Krok 3:** implementacja.
+- [x] **Krok 4:** → PASS.
+- [x] **Krok 5:** commit: `feat(engine): dodaj maski z wypełnieniem i pikselizacją (WF-17)`.
 
 ### Task 4: pipeline — analiza i render
 
@@ -215,7 +215,7 @@
     - brak metadanych globalnych, okładek, napisów i strumieni danych;
     - zapis do `dst.with_suffix(dst.suffix + ".part")`, a po powodzeniu `os.replace`; przy błędzie plik `.part` jest usuwany.
 
-- [ ] **Krok 1:** testy (materiały z `make_media`, źródło jako `BytesIO`):
+- [x] **Krok 1:** testy (materiały z `make_media`, źródło jako `BytesIO`):
   - `test_only_voice_category_skips_video_analysis` (T-04): `NullVideoAnalyzer.frames_seen == 0`, `NullAudioAnalyzer.calls == 1`;
   - `test_video_categories_feed_every_frame`: 25 klatek → `frames_seen == 25`;
   - `test_mp3_never_decodes_video`;
@@ -229,10 +229,10 @@
   - `test_render_keeps_rotation`: `rotation=90` → `probe(wynik).rotation == 90`;
   - `test_render_keeps_10_bit_hevc`: wejście `yuv420p10le` → wynik `bit_depth == 10`;
   - `test_failed_render_leaves_no_partial_file`: źródło uszkodzone po nagłówku → wyjątek i brak plików w katalogu docelowym.
-- [ ] **Krok 2:** → FAIL.
-- [ ] **Krok 3:** implementacja `analyze`, potem `render`.
-- [ ] **Krok 4:** `uv run pytest engine/tests -q` → PASS.
-- [ ] **Krok 5:** commity: `feat(engine): dodaj analizę materiału z wybranymi kategoriami`, `feat(engine): renderuj wynik z maskami w parametrach wejścia`, `feat(engine): usuwaj metadane i strumienie poboczne z wyniku`.
+- [x] **Krok 2:** → FAIL.
+- [x] **Krok 3:** implementacja `analyze`, potem `render`.
+- [x] **Krok 4:** `uv run pytest engine/tests -q` → PASS.
+- [x] **Krok 5:** commity: `feat(engine): dodaj analizę materiału z wybranymi kategoriami`, `feat(engine): renderuj wynik z maskami w parametrach wejścia`, `feat(engine): usuwaj metadane i strumienie poboczne z wyniku`.
 
 ### Task 5: sejf — zapis porcjami i odczyt z losowym dostępem
 
@@ -257,17 +257,17 @@
   - `seal(job_id, context: str, data: bytes) -> bytes` i `unseal(job_id, context: str, token: bytes) -> bytes` (bajt wersji `0x01`, nonce 12 B, AAD = `job_id.bytes + context`) dla danych pośrednich w bazie;
   - `adopt_original(job_id, wrapped_key: bytes, src_path: Path) -> VaultEntry`: tworzy `VaultEntry` z gotowym opakowanym kluczem, przenosi plik `os.replace` do `vault/<job_id>/original.enc` i ustawia `iv` (prefiks z nagłówka) oraz `auth_tag` (ostatnie 16 B pliku). Bez `commit`.
 
-- [ ] **Krok 1:** testy:
+- [x] **Krok 1:** testy:
   - `test_reader_random_access`: 3,5 MiB, `seek` na 1 048 570 i `read(20)` przez granicę porcji daje właściwe bajty; `seek(0, SEEK_END) == 3,5 MiB`;
   - `test_reader_detects_truncation_at_chunk_boundary`: plik obcięty do 2 pełnych porcji → `VaultFormatError` przy odczycie końca;
   - `test_reader_works_with_pyav`: `make_media` → zaszyfrowany plik → `media.probe(vault.original_reader(id))` zwraca poprawne `MediaInfo`;
   - `test_m2_files_still_readable`: plik zapisany starym `encrypt_stream` odczytany przez `DecryptingReader`;
   - `test_seal_bound_to_job_and_context`: token zadania A nie otwiera się dla zadania B ani w innym kontekście (`InvalidTag`);
   - `test_shredded_job_intermediate_data_unreadable`: po `shred` `unseal` rzuca `VaultNotFoundError`.
-- [ ] **Krok 2:** → FAIL.
-- [ ] **Krok 3:** implementacja.
-- [ ] **Krok 4:** `uv run pytest backend/tests/test_vault_stream.py backend/tests/test_vault_service.py -q` → PASS.
-- [ ] **Krok 5:** commity: `refactor(vault): wydziel szyfrowanie pojedynczej porcji`, `feat(vault): dodaj odczyt oryginału z losowym dostępem`, `feat(vault): szyfruj dane pośrednie kluczem zadania`.
+- [x] **Krok 2:** → FAIL.
+- [x] **Krok 3:** implementacja.
+- [x] **Krok 4:** `uv run pytest backend/tests/test_vault_stream.py backend/tests/test_vault_service.py -q` → PASS.
+- [x] **Krok 5:** commity: `refactor(vault): wydziel szyfrowanie pojedynczej porcji`, `feat(vault): dodaj odczyt oryginału z losowym dostępem`, `feat(vault): szyfruj dane pośrednie kluczem zadania`.
 
 ### Task 6: modele `Job` (pełny), `Upload`, `Track`, `SpeechSegment`, `ResultFile` i migracja 0003
 
@@ -302,17 +302,17 @@
   - wartości enumów wpisane na sztywno, bez importu stałych z kodu (uwaga z przeglądu M2).
 - `factories.make_job` przyjmuje dodatkowo `**fields` i ustawia rozsądne wartości domyślne pól mediów: MP4, H264, AAC, 1280×720, 10 s, wszystkie kategorie.
 
-- [ ] **Krok 1:** testy:
+- [x] **Krok 1:** testy:
   - `test_models_match_migrations` (istniejący, w `test_models.py`) obejmuje nowe tabele;
   - `test_job_requires_at_least_one_category`: `categories=[]` → `IntegrityError`;
   - `test_tracks_deleted_with_job_cascade`;
   - `test_upload_received_cannot_exceed_size`;
   - `test_job_config_roundtrip`: `job.config()` zwraca `JobConfig` z tymi samymi wartościami;
   - `test_migration_0003_downgrade_and_upgrade`: `downgrade 0002`, potem `upgrade head` bez błędów.
-- [ ] **Krok 2:** → FAIL.
-- [ ] **Krok 3:** implementacja modeli i migracji.
-- [ ] **Krok 4:** `uv run pytest -q` → PASS.
-- [ ] **Krok 5:** commity: `feat(backend): dodaj konfigurację i parametry materiału do zadania`, `feat(backend): dodaj modele uploadu, wyników analizy i pliku wynikowego`, `feat(backend): dodaj migrację uploadów, konfiguracji zadań i wyników analizy`.
+- [x] **Krok 2:** → FAIL.
+- [x] **Krok 3:** implementacja modeli i migracji.
+- [x] **Krok 4:** `uv run pytest -q` → PASS.
+- [x] **Krok 5:** commity: `feat(backend): dodaj konfigurację i parametry materiału do zadania`, `feat(backend): dodaj modele uploadu, wyników analizy i pliku wynikowego`, `feat(backend): dodaj migrację uploadów, konfiguracji zadań i wyników analizy`.
 
 ### Task 7: zapis wyników analizy i ich usuwanie po retencji
 
@@ -327,15 +327,15 @@
   - `load_tracks(db, vault, job_id) -> list[contract.Track]` i `load_segments(db, vault, job_id) -> list[contract.SpeechSegment]` (w kolejności `id`);
   - `purge(db: Session, job_id: uuid.UUID) -> None`: `DELETE` z `tracks` i `speech_segments`; dopisany do `PURGE_HOOKS` przy imporcie modułu.
 
-- [ ] **Krok 1:** testy:
+- [x] **Krok 1:** testy:
   - `test_save_and_load_roundtrip` (2 ścieżki, 1 segment z 3 słowami, w tym `is_pii=True`);
   - `test_frames_and_words_not_stored_in_plaintext`: surowe `frames_enc`/`words_enc` nie zawierają tekstu słowa ani współrzędnych w JSON;
   - `test_resave_replaces_previous_result`;
   - `test_retention_sweep_deletes_tracks_and_transcript` (T-18): zatwierdzone zadanie z wynikami, `sweep` po terminie → 0 wierszy w `tracks` i `speech_segments`, `Job` zostaje.
-- [ ] **Krok 2:** → FAIL.
-- [ ] **Krok 3:** implementacja.
-- [ ] **Krok 4:** → PASS.
-- [ ] **Krok 5:** commity: `feat(backend): zapisuj wyniki analizy zaszyfrowane kluczem zadania`, `feat(retention): usuwaj ścieżki obiektów i transkrypcję po upływie retencji`.
+- [x] **Krok 2:** → FAIL.
+- [x] **Krok 3:** implementacja.
+- [x] **Krok 4:** → PASS.
+- [x] **Krok 5:** commity: `feat(backend): zapisuj wyniki analizy zaszyfrowane kluczem zadania`, `feat(retention): usuwaj ścieżki obiektów i transkrypcję po upływie retencji`.
 
 ### Task 8: wznawialny upload porcjami
 
@@ -388,7 +388,7 @@
   - `POST /api/uploads/{id}/complete` → 200 `{media}` albo 422 `{detail}`;
   - `DELETE /api/uploads/{id}` → 204 (`discard`).
 
-- [ ] **Krok 1:** testy usługi (`db`, `tmp_path`, `make_media`):
+- [x] **Krok 1:** testy usługi (`db`, `tmp_path`, `make_media`):
   - `test_chunked_upload_is_encrypted_on_arrival`: po dwóch porcjach w katalogu uploadu nie ma fragmentu jawnych danych, a pliki mają tylko końcówkę `.enc.part`;
   - `test_resume_after_interrupted_write`: dopisany do pliku niepełny fragment porcji (symulacja przerwanego zapisu), `append` od `received_bytes` odcina go i plik się odszyfrowuje;
   - `test_wrong_offset_conflict`;
@@ -398,17 +398,17 @@
   - `test_complete_garbage_returns_422`: losowe bajty jako `.mp4` → 422 z komunikatem `unreadable`, nie 500;
   - `test_stale_upload_removed_after_24h` (`frozen_clock`);
   - `test_promote_moves_file_into_vault`: po `promote` `vault.original_reader(job.id)` zwraca te same bajty, a katalog uploadu nie istnieje.
-- [ ] **Krok 2:** testy API (`client`, `log_in`):
+- [x] **Krok 2:** testy API (`client`, `log_in`):
   - `test_upload_flow_with_resume`: create, 1 porcja, `GET` pokazuje `received`, druga porcja, `complete` → 200;
   - `test_other_user_cannot_touch_upload` → 404;
   - `test_iod_cannot_upload` → 403;
   - `test_chunk_too_large` → 413;
   - `test_concurrent_append_same_offset`: dwa wątki z tym samym `offset` → jeden 200, drugi 409;
   - `test_extension_rejected_before_upload` (`nagranie.avi`) → 422.
-- [ ] **Krok 3:** → FAIL.
-- [ ] **Krok 4:** implementacja usługi, potem API.
-- [ ] **Krok 5:** `uv run pytest -q` → PASS.
-- [ ] **Krok 6:** commity: `feat(uploads): szyfruj wysyłane porcje przy odbiorze`, `feat(uploads): waliduj wgrany plik i odrzucaj go z komunikatem`, `feat(api): dodaj wznawialny upload porcjami`, `feat(retention): usuwaj porzucone wysyłki po 24 h`.
+- [x] **Krok 3:** → FAIL.
+- [x] **Krok 4:** implementacja usługi, potem API.
+- [x] **Krok 5:** `uv run pytest -q` → PASS.
+- [x] **Krok 6:** commity: `feat(uploads): szyfruj wysyłane porcje przy odbiorze`, `feat(uploads): waliduj wgrany plik i odrzucaj go z komunikatem`, `feat(api): dodaj wznawialny upload porcjami`, `feat(retention): usuwaj porzucone wysyłki po 24 h`.
 
 ### Task 9: tworzenie zadań i partii, odczyt zadań
 
@@ -439,7 +439,7 @@
   - zwraca `JobOut` (pola konfiguracji i mediów, `status`, `progress`, `eta_s`, `error`, znaczniki czasu, `result: {filename, size_bytes} | null`);
   - cudze zadanie operatora → 404 „Nie znaleziono zadania”.
 
-- [ ] **Krok 1:** testy:
+- [x] **Krok 1:** testy:
   - `test_batch_with_avi_and_two_valid_files` (T-22): partia z uploadem AVI odrzuconym już przy `complete` oraz dwoma poprawnymi plikami (MP4, MOV) → 2 zadania z tym samym `batch_id`, a dla AVI błąd w `results`;
   - `test_single_file_has_no_batch`;
   - `test_eleven_files_rejected` → 422;
@@ -451,10 +451,10 @@
   - `test_operator_sees_only_own_jobs`, `test_redaktor_sees_all_jobs`;
   - `test_job_creation_is_audited_without_filename`: `details` nie zawiera nazwy pliku;
   - `test_analysis_enqueued_after_commit`: podmieniona kolejka dostała `(job_id, 1)`.
-- [ ] **Krok 2:** → FAIL.
-- [ ] **Krok 3:** implementacja.
-- [ ] **Krok 4:** → PASS.
-- [ ] **Krok 5:** commity: `feat(api): twórz zadania i partie z wgranych plików`, `feat(api): dodaj listę i szczegóły zadań`.
+- [x] **Krok 2:** → FAIL.
+- [x] **Krok 3:** implementacja.
+- [x] **Krok 4:** → PASS.
+- [x] **Krok 5:** commity: `feat(api): twórz zadania i partie z wgranych plików`, `feat(api): dodaj listę i szczegóły zadań`.
 
 ### Task 10: przetwarzanie w workerze — kolejki, postęp, ponawianie
 
@@ -490,7 +490,7 @@
   - `velum.jobs.analyze(job_id: str, attempt: int)`;
   - `velum.maintenance.watchdog()`: wywołuje `watchdog` i kolejkuje zwrócone zadania.
 
-- [ ] **Krok 1:** testy (`db`, `frozen_clock`, `tmp_path`, zadanie z sejfem utworzonym z `make_media`):
+- [x] **Krok 1:** testy (`db`, `frozen_clock`, `tmp_path`, zadanie z sejfem utworzonym z `make_media`):
   - `test_analysis_moves_job_to_review` (WF-23): status `do_przegladu`, `analyzed_at` ustawione, `progress == 1`;
   - `test_progress_and_eta_are_reported` (WF-11): podmieniony analizator wideo przesuwa `frozen_clock` o 3 s na klatkę; w trakcie (odczyt z drugiej sesji) `0 < progress < 1` i `eta_s > 0`;
   - `test_stale_attempt_does_nothing`: `attempt=1`, gdy zadanie ma `attempt=2` → brak zmian;
@@ -501,10 +501,10 @@
   - `test_watchdog_ignores_queued_jobs`: zadanie `w_kolejce` sprzed godziny → bez zmian;
   - `test_requeued_analysis_replaces_partial_results`: po ponownej analizie wyniki nie są zdublowane;
   - `test_routes_and_beat_schedule` (w `test_worker.py`): trasy kolejek, `expires` i interwały.
-- [ ] **Krok 2:** → FAIL.
-- [ ] **Krok 3:** implementacja.
-- [ ] **Krok 4:** `uv run pytest -q` → PASS.
-- [ ] **Krok 5:** commity: `feat(worker): rozdziel kolejki przetwarzania i zadań porządkowych`, `feat(processing): analizuj materiał z postępem i przewidywanym czasem`, `feat(processing): ponawiaj zadania przerwane awarią workera`.
+- [x] **Krok 2:** → FAIL.
+- [x] **Krok 3:** implementacja.
+- [x] **Krok 4:** `uv run pytest -q` → PASS.
+- [x] **Krok 5:** commity: `feat(worker): rozdziel kolejki przetwarzania i zadań porządkowych`, `feat(processing): analizuj materiał z postępem i przewidywanym czasem`, `feat(processing): ponawiaj zadania przerwane awarią workera`.
 
 ### Task 11: zatwierdzenie, odrzucenie, render i pobieranie wyniku
 
@@ -533,7 +533,7 @@
   - błąd → `blad` (`stage = "render"`).
 - Produkuje zadanie Celery `velum.jobs.render(job_id: str, attempt: int)`.
 
-- [ ] **Krok 1:** testy API:
+- [x] **Krok 1:** testy API:
   - `test_operator_cannot_approve` (T-02) → 403;
   - `test_export_impossible_before_approval` (WF-23): `GET /result` dla `do_przegladu` → 404;
   - `test_approve_enqueues_render_and_starts_retention`: `expires_at` ustawione, kolejka dostała render;
@@ -541,15 +541,15 @@
   - `test_reject_produces_no_result` (WF-27);
   - `test_result_download_name` (rozdz. 7.3): `wywiad_rynek_0312.mp4` → `Content-Disposition` zawiera `wywiad_rynek_0312_anon_20261206.mp4`;
   - `test_delete_result` → plik i wiersz usunięte, `Job` zostaje.
-- [ ] **Krok 2:** testy renderu:
+- [x] **Krok 2:** testy renderu:
   - `test_render_produces_same_parameters` (WF-26, T-13): MOV H.265 4K, 12 klatek, z jedną ścieżką maski → wynik `gotowe`, `probe` zgodne z wejściem, `ResultFile.size_bytes` równe rozmiarowi pliku;
   - `test_render_applies_saved_tracks`;
   - `test_unapproved_job_never_rendered` (NF-19): `run_render` dla `do_przegladu` nic nie robi;
   - `test_failed_render_leaves_no_result_file`.
-- [ ] **Krok 3:** → FAIL.
-- [ ] **Krok 4:** implementacja.
-- [ ] **Krok 5:** `uv run pytest -q` → PASS.
-- [ ] **Krok 6:** commity: `feat(api): dodaj zatwierdzanie i odrzucanie zadań przez redaktora`, `feat(processing): renderuj wynik po zatwierdzeniu`, `feat(api): dodaj pobieranie i usuwanie wyniku`.
+- [x] **Krok 3:** → FAIL.
+- [x] **Krok 4:** implementacja.
+- [x] **Krok 5:** `uv run pytest -q` → PASS.
+- [x] **Krok 6:** commity: `feat(api): dodaj zatwierdzanie i odrzucanie zadań przez redaktora`, `feat(processing): renderuj wynik po zatwierdzeniu`, `feat(api): dodaj pobieranie i usuwanie wyniku`.
 
 ### Task 12: wdrożenie i weryfikacja na działającym stosie
 
@@ -567,8 +567,8 @@
     - `stop_grace_period: 30s`;
   - README: sekcja „Wgrywanie materiału przez API” (kolejność wywołań uploadu, porcje 8 MiB wyrównane do 1 MiB, wznowienie przez `GET /api/uploads/{id}`), opis kolejek i watchdoga.
 
-- [ ] **Krok 1:** zmiany w compose i README.
-- [ ] **Krok 2:** weryfikacja na stosie (`docker compose up -d --build`, konto `redaktor` i `operator` utworzone przez API administratora). Skrypt `httpx` uruchomiony poza repo, z materiałami z `velum_engine.testing.make_media`:
+- [x] **Krok 1:** zmiany w compose i README.
+- [x] **Krok 2:** weryfikacja na stosie (`docker compose up -d --build`, konto `redaktor` i `operator` utworzone przez API administratora). Skrypt `httpx` uruchomiony poza repo, z materiałami z `velum_engine.testing.make_media`:
   - upload MP4 porcjami z przerwaniem po pierwszej porcji i wznowieniem od `received` (WF-07);
   - partia: MP4 1080p, MOV H.265 4K (2 s) i AVI → AVI odrzucony przy `complete` z komunikatem, dwa zadania z jednym `batch_id` (T-22);
   - odpytywanie `GET /api/jobs/{id}` pokazuje `progress` i `eta_s`, a potem `do_przegladu` (WF-11);
@@ -577,4 +577,76 @@
   - `docker compose kill worker` w trakcie analizy dłuższego materiału, potem `docker compose up -d worker` → zadanie wraca do `analiza` i kończy się `do_przegladu` po upływie `job_stale_s` (na czas testu `VELUM_JOB_STALE_S=60`) (NF-19);
   - w logach `maintenance` co 30 s `velum.retention.sweep` także w czasie trwającej analizy;
   - na wolumenie `velum-data` żaden plik poza `results/` nie zawiera fragmentu jawnych danych materiału.
-- [ ] **Krok 3:** commity: `build: dodaj worker zadań porządkowych i kolejkę przetwarzania`, `docs: opisz wgrywanie materiału i przetwarzanie zadań`.
+- [x] **Krok 3:** commity: `build: dodaj worker zadań porządkowych i kolejkę przetwarzania`, `docs: opisz wgrywanie materiału i przetwarzanie zadań`.
+
+---
+
+## Realizacja
+
+### Zmiany względem planu
+
+- **Kategorie zadania** są kolumną `varchar[]` z ograniczeniem `categories_known` (dozwolone tylko `twarze`, `tekst`, `glos`), a nie tablicą typu `ENUM category` (Task 6). Efekt jest ten sam, a migracja i porównanie z modelami są prostsze.
+- **Osobny licznik prób etapu** (`Job.stage_attempt`, migracja 0004). `attempt` dalej rośnie przy każdym ponowieniu i zatwierdzeniu, ale limit `job_max_attempts` dotyczy prób bieżącego etapu: zatwierdzenie zaczyna render od pierwszej próby. Wcześniej oba etapy dzieliły jeden licznik, więc render dostawał dwie próby, a po jednym ponowieniu analizy żadnej (Task 10).
+- **Watchdog wysyła ponownie zlecenia zadań czekających** (`w_kolejce`, `zatwierdzone`) dłużej niż `job_requeue_s` (domyślnie 3600 s, `VELUM_JOB_REQUEUE_S`), z tym samym numerem próby. Plan zakładał, że tych stanów nie rusza, ale wiadomość może zginąć między `commit` a wysłaniem do Redis. Duplikat jest pomijany przy przejęciu zadania.
+- **Przejęcie zadania** (`claim`) przyjmuje tylko stany oczekiwania (`w_kolejce` dla analizy, `zatwierdzone` dla renderu), a nie także `analiza`/`eksport`. Ponownie dostarczona wiadomość trwającej próby jest pomijana; przerwaną próbę ponawia watchdog z nowym numerem, więc każda próba liczy się do limitu.
+- **Blokada wiersza odświeża zadanie** (`populate_existing`). Bez tego sprawdzenie numeru próby po analizie lub renderze czytało wartość z mapy tożsamości sesji i nie wykrywało nowszej próby.
+- **Retencja a eksport.** Oryginał zadania `zatwierdzone` lub `eksport` nie jest niszczony przed końcem renderu, nawet gdy termin minął. Błąd przetwarzania (`blad`) uruchamia retencję (`jobs.mark_failed`), żeby oryginał nie został bez końca.
+- **Katalog wyniku:** `results/<id zadania>/<numer próby>/result.<rozszerzenie>` zamiast `results/<id zadania>/<nazwa>` (Task 11). Nazwa dla użytkownika trafia tylko do `ResultFile.filename` i `Content-Disposition`, więc długie i polskie nazwy źródła nie psują zapisu. Każda próba pisze i sprząta wyłącznie we własnym katalogu, a nowa próba usuwa tylko katalogi prób starszych. `DELETE /api/jobs/{id}/result` usuwa cały katalog zadania.
+- **Wynik zachowuje znaczniki barw źródła** (`color_primaries`, `color_trc`, `colorspace`, `color_range`), np. HDR z telefonu.
+- **Cofanie `promote`.** Plik przechodzi do sejfu przed `commit`, a katalog wysyłki jest usuwany dopiero po nim (`finish_promote`). Gdy `commit` się nie uda, `undo_promote` przenosi plik z powrotem, więc wysyłka zostaje kompletna i można z niej utworzyć zadanie ponownie (Task 8 i 9).
+- **Dodatkowe wpisy audytu:** `upload.deleted` (`{"reason": "user"}` po `DELETE /api/uploads/{id}`, `{"reason": "expired"}` po 24 h bez aktywności) i `result.downloaded`. Bez nazwy pliku w `details`.
+- **Limit wysyłek** (`max_open_uploads = 20`) obejmuje także wysyłki sprawdzone, z których nie utworzono jeszcze zadania, bo zajmują dysk tak samo jak niedokończone.
+- **Walidacja WF-05 rozszerzona:**
+  - obraz o nieparzystej szerokości lub wysokości jest odrzucany od razu (kod `odd_resolution`), bo kodery 4:2:0 nie zapiszą takiego wyniku;
+  - każdy nieoczekiwany błąd odczytu pliku w `probe` daje `unreadable` (422), a nie błąd serwera. Nieprawidłowe UTF-8 w metadanych nie jest błędem (PyAV 19 dekoduje je z `surrogateescape`).
+- **Postęp analizy jest dzielony na etapy.** Obraz i mowa dostają równe części skali, więc postęp nie cofa się przy przejściu do analizy mowy. Kontrakt `AudioAnalyzer.analyze` wymaga wywoływania `progress` co najmniej raz na kilkadziesiąt sekund, bo każde wywołanie odnawia znak życia (NF-19).
+- **Lista zadań** pobiera pliki wynikowe całej strony jednym zapytaniem.
+- **Nazwy testów.** Część testów ma inne nazwy niż w planie: `test_migration_matches_models` (zamiast `test_models_match_migrations`), `test_tracks_and_segments_deleted_with_job_cascade` (zamiast `test_tracks_deleted_with_job_cascade`), `test_seal_chunk_matches_stream_format` i `test_reader_random_access` (zgodność z formatem M2, zamiast `test_m2_files_still_readable`). Kolejkowanie po `commit` sprawdza `test_batch_with_avi_and_two_valid_files` (zamiast `test_analysis_enqueued_after_commit`).
+- **Commity** nie odpowiadają dokładnie nazwom z planu (np. odczyt i walidacja mediów są w jednym commicie `feat(engine): dodaj odczyt parametrów materiału i walidację WF-05`).
+
+### Poprawki po przeglądzie (2026-12-07)
+
+Przegląd gałęzi przed scaleniem wykazał błędy w ponawianiu zadań i rozbieżności z planem; poprawki są w osobnych commitach:
+
+- `fix(processing): licz limit ponowień osobno dla analizy i renderu`;
+- `fix(processing): odświeżaj zadanie przy blokadzie wiersza przed sprawdzeniem próby`;
+- `fix(processing): renderuj każdą próbę we własnym katalogu` (spóźniona próba mogła usunąć albo podmienić plik `.part` próby aktualnej);
+- `fix(api): przywracaj wysyłkę, gdy nie uda się utworzyć z niej zadania`;
+- `fix(audit): zapisuj usunięcie wysyłki i pobranie wyniku`;
+- `refactor(vault): zapisz bajt wersji szyfrogramu jako widoczną sekwencję` (w kodzie był niewidoczny znak 0x01);
+- `fix(engine): nie cofaj postępu przy przejściu do analizy mowy`;
+- `fix(engine): odrzucaj jako nieczytelny plik, którego odczyt kończy się nieoczekiwanym błędem`;
+- `fix(engine): odrzucaj materiał o nieparzystych wymiarach obrazu`;
+- `fix(uploads): wliczaj sprawdzone, niewykorzystane wysyłki do limitu użytkownika`;
+- `perf(api): pobieraj pliki wynikowe listy zadań jednym zapytaniem`;
+- `build: przekazuj czas ponownego zlecania zadań do kontenerów`, `docs: opisz limity prób, ponowne zlecanie i katalogi prób renderu`.
+
+### Weryfikacja (2026-12-07)
+
+- `uv run pytest -q`: 404 testy zielone; `ruff check` i `ruff format --check` bez błędów. Frontend bez zmian w M3.
+- Działający stos (`docker compose up -d --build` z nowym kluczem głównym i `VELUM_JOB_STALE_S=60`), konta `redaktor` i `operator` utworzone przez API administratora, skrypt `httpx` poza repozytorium z materiałami z `make_media` (obraz z szumem, żeby pliki miały realny rozmiar):
+  - MP4 1080p (23 MB) wysłany porcjami z przerwaniem po pierwszej porcji: `GET /api/uploads/{id}` podaje `received = 1048576`, powtórzona porcja od przesunięcia 0 → 409, wznowienie od `received` kończy wysyłkę (WF-07);
+  - plik AVI wysłany jako `nagranie.mp4` → `complete` zwraca 422 „Nieobsługiwany format pliku. Dozwolone: MP4, MOV, MP3.” i plik znika (T-03);
+  - partia MP4 1080p, MOV H.265 4K (2 s, 127 MB) i odrzuconego AVI: dwa zadania z jednym `batch_id`, AVI z błędem „Plik nie został wgrany ani sprawdzony” (T-22);
+  - odpytywanie `GET /api/jobs/{id}` pokazuje `analiza` z `progress = 0.27` i `eta_s = 5`, potem `do_przegladu` (WF-11);
+  - `POST /approve` jako operator → 403 (T-02); jako redaktor → 200, oba zadania kończą się stanem `gotowe`;
+  - `docker compose kill worker` w trakcie renderu MOV (`progress = 0.28`), potem `docker compose up -d worker`: watchdog zlecił render ponownie (`Ponawiam zadanie … (render, próba 3)`), zadanie przeszło `eksport → zatwierdzone → eksport → gotowe`; w bazie `attempt = 3`, `stage_attempt = 2`; wynik leży w `results/<id>/3/`, katalog przerwanej próby nie został (NF-19);
+  - pobrany wynik MOV: `Content-Disposition: attachment; filename="ujecie_4k_anon_20261207.mov"`, `probe` daje MOV, H.265, AAC, 3840×2160, 50 klatek, tak jak wejście (T-13, rozdz. 7.3);
+  - w logach `maintenance` `velum.retention.sweep` co 30 s przez cały czas analizy i renderu;
+  - dziennik audytu: `upload.created` ×3, `upload.rejected` ×1, `job.created`, `job.analyzed`, `job.approved`, `job.exported` po ×2, `result.downloaded` ×1;
+  - żaden plik na wolumenie `velum-data` poza `results/` (`uploads/`, `vault/`) nie zawiera 64-bajtowego fragmentu ze środka wgranych plików.
+- Pierwsza próba `docker compose up -d worker` zaraz po `kill` zakończyła się błędem (kontener jeszcze się zamykał); ponowne wywołanie uruchomiło worker. To zachowanie Docker Compose, nie aplikacji.
+
+## Do rozważenia później
+
+1. **Znak życia zależy od wywołań `progress` (M4, M5).** Watchdog uznaje zadanie za przerwane po `VELUM_JOB_STALE_S` bez zapisu postępu. Analizator mowy, który przetwarza cały plik jednym wywołaniem modelu (np. faster-whisper bez podziału na fragmenty), zostanie ponowiony w trakcie pracy. Do wyboru: dzielić analizę na fragmenty z raportem postępu albo odnawiać `heartbeat_at` w osobnym wątku, dopóki proces żyje.
+2. **Obrót obrazu a detektory (M4).** Analizator dostaje klatki w orientacji zapisanej w strumieniu, bez obrotu z `MediaInfo.rotation`, a ramki `Box` są w tych samych współrzędnych co render. Nagranie pionowe z telefonu trafi do detektora twarzy obrócone o 90°. M4 musi obracać klatki przed detekcją i przeliczać ramki z powrotem albo uczyć się na obróconych.
+3. **Wagi etapów postępu.** Obraz i mowa mają po połowie skali, więc `eta_s` jest niedokładne, gdy jeden etap trwa dużo dłużej. Po M4 i M5 warto ważyć etapy zmierzonym czasem (np. proporcjonalnie do długości materiału i rozdzielczości).
+4. **Miejsce na dysku.** Limit 20 wysyłek po 32 GiB na użytkownika nie chroni przed zapełnieniem wolumenu przez kilku użytkowników naraz. Warto sprawdzać wolne miejsce przy `POST /api/uploads` (zadeklarowany rozmiar) i dodać łączny limit na system.
+5. **Wyniki nie podlegają retencji.** `results/` rośnie bez końca, a wynik usuwa tylko ręczne `DELETE /api/jobs/{id}/result`. Trzeba ustalić z klientem, czy wyniki mają termin usunięcia albo czy panel administratora (M6) ma je czyścić.
+6. **Pobieranie wyniku przez odtwarzacz (M6).** `FileResponse` obsługuje zapytania `Range`, więc odtwarzacz w widoku przeglądu wyśle wiele żądań, a każde doda wpis `result.downloaded`. Podgląd w M6 potrzebuje osobnego punktu dostępu albo audytu tylko pełnego pobrania.
+7. **Ponowienie zadania po błędzie.** Zadanie w stanie `blad` nie ma ścieżki „spróbuj ponownie”; użytkownik musi wysłać plik jeszcze raz, a oryginał znika po upływie retencji. Do rozważenia razem z interfejsem (M6).
+8. **Długość zadań a `visibility_timeout`.** Redis zwraca niepotwierdzoną wiadomość do kolejki po 6 h. Render 30 min materiału 4K na CPU może trwać dłużej; wtedy wiadomość wróci w trakcie pracy, a druga kopia zostanie pominięta dopiero przy przejęciu. Działa poprawnie, ale warto zmierzyć czasy na serwerze referencyjnym (NF-08) i dopasować wartość.
+9. **Wydajność pikselizacji.** `masks.apply` uśrednia bloki w pętli Pythona. Przy wielu obiektach w kadrze 4K może to być wąskie gardło renderu; po M4 zmierzyć i w razie potrzeby przepisać na operacje wektorowe numpy.
+10. **Materiał 4:2:2 i 4:4:4.** Wejście z inną podpróbkowaniem chrominancji (np. HEVC 4:2:2 10-bit z kamer) jest przyjmowane, a wynik jest zapisywany w 4:2:0. Specyfikacja nie mówi o tym wprost; trzeba potwierdzić z klientem albo odrzucać taki materiał.
+11. **Ponowne zlecenia przy długiej kolejce.** Przy trzech długich analizach zadania czekające dostają duplikat zlecenia co `job_requeue_s`. Duplikaty są pomijane, ale zajmują kolejkę; można je ograniczyć, sprawdzając przed wysłaniem, czy wiadomość zadania nadal jest w Redis.
