@@ -7,6 +7,7 @@ z danymi osobowymi albo w całości w trybie ścisłym (WF-16).
 """
 
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Any, Protocol
 
 import numpy as np
@@ -94,7 +95,11 @@ class VisionAnalyzer:
         self._embeddings = bool(config.reporters)
 
         def tracker(
-            threshold: float, samples: int = 0, identity: float | None = None
+            threshold: float,
+            samples: int = 0,
+            identity: float | None = None,
+            *,
+            flags: bool = False,
         ) -> ObjectTracker:
             return ObjectTracker(
                 fps,
@@ -104,6 +109,7 @@ class VisionAnalyzer:
                 stride=s.stride,
                 keep_samples=samples,
                 same_identity=identity,
+                flags=flags,
             )
 
         self._trackers = {}
@@ -117,7 +123,7 @@ class VisionAnalyzer:
             self._faces = self._detector("faces", self._embeddings)
         if Category.TEKST in config.categories:
             self._trackers[TrackCategory.TABLICA] = tracker(s.plate_threshold)
-            self._trackers[TrackCategory.TEKST] = tracker(s.text_threshold)
+            self._trackers[TrackCategory.TEKST] = tracker(s.text_threshold, flags=True)
             self._plates = self._detector("plates")
             self._text = self._detector("text")
 
@@ -126,16 +132,18 @@ class VisionAnalyzer:
         return [to_stored(d, rotation, self.width, self.height) for d in detections]
 
     def _text_words(self, bgr: np.ndarray) -> list[Detection]:
-        """Słowa z danymi osobowymi (w trybie ścisłym wszystkie).
+        """Wszystkie słowa z kadru; ``payload`` mówi, czy słowo należy do danych osobowych.
 
         Dane osobowe są szukane w całym tekście klatki naraz, więc numer albo nazwisko
-        przeniesione do następnej linii też jest wykrywane.
+        przeniesione do następnej linii też jest wykrywane. Słowa bez danych też trafiają do
+        śledzenia: ścieżka jest maskowana, jeśli w którejkolwiek klatce słowo je zawierało.
         """
         words = [w for line in self._text.detect(bgr) for w in line.words]
         if self.config.text_strict_mode:
-            return words
-        flagged = pii_words([w.payload for w in words], self.config.language)
-        return [words[i] for i in sorted(flagged)]
+            flagged = set(range(len(words)))
+        else:
+            flagged = pii_words([w.payload for w in words], self.config.language)
+        return [replace(w, payload=i in flagged) for i, w in enumerate(words)]
 
     def process(self, index: int, rgb: np.ndarray) -> None:
         self.frames = max(self.frames, index + 1)
@@ -171,6 +179,9 @@ class VisionAnalyzer:
             self._track(category, obj)
             for category, tracker in self._trackers.items()
             for obj in tracker.finish(self.frames)
+            # Tekst bez danych osobowych w żadnej klatce nie jest maskowany (poza trybem ścisłym,
+            # w którym oznaczone są wszystkie słowa).
+            if category != TrackCategory.TEKST or obj.flagged
         ]
         self._trackers = {}
         return tracks

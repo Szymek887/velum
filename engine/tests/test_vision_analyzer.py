@@ -300,6 +300,23 @@ def _text_boxes(tracks) -> set[tuple[int, int, int]]:
     }
 
 
+def test_word_read_correctly_only_sometimes_masked_whole_time():
+    # Numer widać przez 60 klatek, ale OCR odczytuje go poprawnie tylko w klatkach 30-34
+    # (w pozostałych myli cyfrę i suma kontrolna się nie zgadza). To nadal to samo słowo
+    # w tym samym miejscu, więc maska obejmuje cały czas jego widoczności.
+    def ocr(call: int):
+        frame = call - 1
+        number = "44051401359" if 30 <= frame < 35 else "44051401358"
+        return [TextLine([_word("PESEL", 0), _word(number, 20)])]
+
+    f = Factories()
+    f.ocr.result = ocr
+
+    tracks = _run(f.analyzer(), _info(frames=60), _config(Category.TEKST), frames=60)
+
+    assert {(frame, x) for frame, x, _ in _text_boxes(tracks)} == {(i, 20) for i in range(60)}
+
+
 def test_number_wrapped_to_next_line_masked():
     first = TextLine([_word("tel.", 0), _word("601", 20)])
     second = TextLine([Detection(0, 30, 10, 40, 0.9, "234"), Detection(20, 30, 30, 40, 0.9, "567")])

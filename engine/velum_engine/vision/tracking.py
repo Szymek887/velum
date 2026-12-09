@@ -13,6 +13,9 @@ Zasada ostrożności:
   „mostem”: ramki w luce są interpolowane i dopisywane do obu. Most jest więc zamaskowany,
   o ile choć jedna z nich jest maskowana (np. obiekt zatrzymał się, gdy detektor go zgubił,
   i ByteTrack założył nową ścieżkę).
+- Przy ``flags`` ``payload`` detekcji to znacznik (np. „słowo z danymi osobowymi”), a ścieżka
+  jest oznaczona, gdy choć jedna jej detekcja go ma: OCR, który czyta słowo poprawnie tylko
+  w części klatek, nie odsłania go w pozostałych.
 """
 
 import heapq
@@ -44,6 +47,7 @@ class TrackedObject:
     boxes: list[Box]
     scores: list[float]
     samples: list[Any] = field(default_factory=list)
+    flagged: bool = False
 
 
 @dataclass
@@ -55,6 +59,7 @@ class _Segment:
     # Najlepsze próbki: kopiec (pewność, kolejność, payload) o rozmiarze ``keep_samples``.
     best: list[tuple[float, int, Any]] = field(default_factory=list)
     recent: deque = field(default_factory=lambda: deque(maxlen=RECENT_SAMPLES))
+    flagged: bool = False
 
 
 def _iou(a: Detection, b: Detection) -> float:
@@ -97,11 +102,13 @@ class ObjectTracker:
         stride: int = 1,
         keep_samples: int = 0,
         same_identity: float | None = None,
+        flags: bool = False,
     ) -> None:
         self.width, self.height = width, height
         self.stride = max(stride, 1)
         self.keep_samples = keep_samples
         self.same_identity = same_identity
+        self.flags = flags
         # Luka do 1 s (WF-13), liczona w klatkach materiału.
         self.max_gap = math.ceil(fps) + self.stride
         self._tracker = ByteTrackTracker(
@@ -130,6 +137,9 @@ class ObjectTracker:
     def _add(self, segment: _Segment, frame: int, det: Detection) -> None:
         segment.observed.append((frame, replace(det, payload=None)))
         segment.frames.add(frame)
+        if self.flags:
+            segment.flagged = segment.flagged or bool(det.payload)
+            return
         if det.payload is None:
             return
         if self.keep_samples:
@@ -246,6 +256,7 @@ class ObjectTracker:
                     [by_frame[f] for f in sorted(by_frame)],
                     [d.score for _, d in segment.observed],
                     samples,
+                    segment.flagged,
                 )
             )
         return objects
