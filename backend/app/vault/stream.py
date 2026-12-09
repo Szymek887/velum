@@ -212,3 +212,115 @@ class DecryptingReader(io.RawIOBase):
         if not self.closed:
             self._src.close()
         super().close()
+
+
+class SealedWriter(io.RawIOBase):
+    """Zapis pliku sejfu z ograniczonym przewijaniem, np. dla muxera MP4 z PyAV.
+
+    Muxer pisze sekwencyjnie, a na końcu wraca do nagłówka atomu ``mdat``, żeby wpisać jego
+    rozmiar. Dlatego pierwsza porcja zostaje w pamięci do ``close``, a każda kolejna jest
+    szyfrowana, gdy tylko zacznie się następna. Zapis jest dozwolony w pierwszej porcji
+    i w bieżącej (jeszcze niezaszyfrowanej); powrót dalej to ``VaultFormatError``. Jawna
+    treść nigdy nie trafia na dysk. ``dst`` musi pozwalać na ``seek`` (miejsce pierwszej
+    porcji jest rezerwowane i wypełniane przy zamknięciu).
+    """
+
+    def __init__(self, dst: BinaryIO, key: bytes, aad_base: bytes) -> None:
+        super().__init__()
+        self._dst = dst
+        self._key = key
+        self._aad_base = aad_base
+        self._prefix = os.urandom(PREFIX_BYTES)
+        dst.write(MAGIC + self._prefix)
+        self._first = bytearray()
+        # Bieżąca porcja o numerze ``_index`` (od 1); porcje 1..``_index`` − 1 są zapisane.
+        self._current = bytearray()
+        self._index = 0
+        self._size = 0
+        self._pos = 0
+
+    def writable(self) -> bool:
+        return True
+
+    def seekable(self) -> bool:
+        return True
+
+    def tell(self) -> int:
+        return self._pos
+
+    def seek(self, offset: int, whence: int = io.SEEK_SET) -> int:
+        base = {io.SEEK_SET: 0, io.SEEK_CUR: self._pos, io.SEEK_END: self._size}[whence]
+        position = base + offset
+        if not 0 <= position <= self._size:
+            raise ValueError("Pozycja poza zapisaną częścią pliku")
+        self._pos = position
+        return position
+
+    def _seal(self, counter: int, last: bool, data: bytes | bytearray) -> bytes:
+        return seal_chunk(self._key, self._prefix, self._aad_base, counter, last, bytes(data))
+
+    def _flush_current(self) -> None:
+        """Szyfruje pełną bieżącą porcję (nie ostatnią) i zaczyna następną."""
+        self._dst.seek(HEADER_BYTES + self._index * SEALED_CHUNK)
+        self._dst.write(self._seal(self._index, False, self._current))
+        self._index += 1
+        self._current = bytearray()
+
+    def _overwrite(self, data: bytes) -> None:
+        start = self._pos
+        if start + len(data) <= len(self._first):
+            self._first[start : start + len(data)] = data
+            return
+        current_start = self._index * CHUNK_SIZE if self._index else CHUNK_SIZE
+        if self._index and start >= current_start:
+            offset = start - current_start
+            self._current[offset : offset + len(data)] = data
+            return
+        raise VaultFormatError("Zapis w już zaszyfrowanej części pliku")
+
+    def _append(self, data: memoryview) -> None:
+        while data:
+            if self._index == 0:
+                room = CHUNK_SIZE - len(self._first)
+                if room:
+                    self._first += data[:room]
+                    data = data[room:]
+                    continue
+                self._index = 1
+            elif len(self._current) == CHUNK_SIZE:
+                self._flush_current()
+            room = CHUNK_SIZE - len(self._current)
+            self._current += data[:room]
+            data = data[room:]
+
+    def write(self, data) -> int:  # type: ignore[override]
+        view = memoryview(data).cast("B")
+        length = len(view)
+        overlap = min(length, max(0, self._size - self._pos))
+        if overlap:
+            self._overwrite(bytes(view[:overlap]))
+        if overlap < length:
+            self._append(view[overlap:])
+        self._pos += length
+        self._size = max(self._size, self._pos)
+        return length
+
+    def close(self) -> None:
+        if self.closed:
+            return
+        if self._index == 0:
+            self._dst.seek(HEADER_BYTES)
+            self._dst.write(self._seal(0, True, self._first))
+        else:
+            self._dst.seek(HEADER_BYTES + self._index * SEALED_CHUNK)
+            self._dst.write(self._seal(self._index, True, self._current))
+            self._dst.seek(HEADER_BYTES)
+            self._dst.write(self._seal(0, False, self._first))
+        self._dst.flush()
+        self._first = self._current = bytearray()
+        super().close()
+
+    def discard(self) -> None:
+        """Zamyka bez zapisu reszty (po błędzie muxera); plik docelowy trzeba usunąć."""
+        self._first = self._current = bytearray()
+        super().close()

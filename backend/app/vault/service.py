@@ -12,6 +12,7 @@ import shutil
 import time
 import uuid
 from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import BinaryIO
 
@@ -29,9 +30,11 @@ from app.vault.stream import (
     MAGIC,
     TAG_BYTES,
     DecryptingReader,
+    SealedWriter,
     aad_for,
     decrypt_stream,
     encrypt_stream,
+    plaintext_size,
 )
 
 logger = logging.getLogger(__name__)
@@ -219,6 +222,55 @@ class Vault:
         _validate_blob_name(name)
         entry = self._entry(job_id)
         return self._read(entry, self._blob_path(job_id, name), aad_for(job_id, f"blob:{name}"))
+
+    @contextmanager
+    def open_blob_writer(self, job_id: uuid.UUID, name: str) -> Iterator[SealedWriter]:
+        """Zapis danych pośrednich z ograniczonym przewijaniem (np. podgląd MP4 z PyAV).
+
+        Plik powstaje jako ``.part`` i jest podmieniany atomowo po udanym zapisie; po błędzie
+        znika. Jawna treść nie trafia na dysk (rozdz. 7.2).
+        """
+        _validate_blob_name(name)
+        entry = self._entry(job_id)
+        path = self._blob_path(job_id, name)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        part = path.with_name(path.name + ".part")
+        writer: SealedWriter | None = None
+        try:
+            with part.open("w+b") as dst:
+                writer = SealedWriter(dst, self._key(entry), aad_for(job_id, f"blob:{name}"))
+                yield writer
+                writer.close()
+                dst.flush()
+                os.fsync(dst.fileno())
+            os.replace(part, path)
+        except BaseException:
+            if writer is not None and not writer.closed:
+                writer.discard()
+            part.unlink(missing_ok=True)
+            raise
+
+    def blob_reader(self, job_id: uuid.UUID, name: str) -> DecryptingReader:
+        """Dane pośrednie z losowym dostępem (np. odtwarzanie podglądu z ``Range``)."""
+        _validate_blob_name(name)
+        entry = self._entry(job_id)
+        path = self._blob_path(job_id, name)
+        if not path.is_file():
+            raise VaultNotFoundError("Brak pliku w sejfie")
+        return DecryptingReader(self._key(entry), aad_for(job_id, f"blob:{name}"), path.open("rb"))
+
+    def blob_exists(self, job_id: uuid.UUID, name: str) -> bool:
+        _validate_blob_name(name)
+        return self._blob_path(job_id, name).is_file()
+
+    def blob_size(self, job_id: uuid.UUID, name: str) -> int:
+        """Rozmiar jawnej treści (bez odszyfrowania: porcje mają stałą długość)."""
+        _validate_blob_name(name)
+        return plaintext_size(self._blob_path(job_id, name).stat().st_size)
+
+    def remove_blob(self, job_id: uuid.UUID, name: str) -> None:
+        _validate_blob_name(name)
+        self._blob_path(job_id, name).unlink(missing_ok=True)
 
     def shred(self, job_id: uuid.UUID) -> bool:
         """Niszczy klucz zadania (``commit``), potem usuwa pliki. ``False``, gdy sejfu nie było."""
