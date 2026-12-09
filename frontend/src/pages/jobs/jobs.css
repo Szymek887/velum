@@ -7,6 +7,12 @@
   align-items: start;
 }
 
+.new-job-column {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-5);
+}
+
 .new-job .panel > * + * {
   margin-top: var(--s-5);
 }
@@ -21,6 +27,10 @@
   max-height: 18rem;
   overflow-y: auto;
   padding-right: var(--s-2);
+}
+
+.options .fieldset {
+  margin-top: 0;
 }
 
 .options {

@@ -114,21 +114,25 @@ export function NewJobPage() {
       ) : (
         <form className="new-job" onSubmit={onSubmit} noValidate>
           <div className="new-job-grid">
-            <section className="panel" aria-labelledby="sekcja-zrodlo">
-              <h2 id="sekcja-zrodlo">Źródło materiału</h2>
-              <FileQueue
-                uploads={uploads}
-                jobErrors={jobErrors}
-                leftovers={visibleLeftovers}
-                announcement={announcement}
-                onFiles={onFiles}
-                onRemove={(upload) => void remove(upload)}
-                onDiscardLeftover={(entry) => void discardLeftover(entry)}
-              />
-            </section>
-            <CategoriesSection config={effective} hasMp3={hasMp3} error={errors.categories} onChange={change} />
-            <ReportersSection config={effective} reporters={reporters.data} hasMp3={hasMp3} onChange={change} />
-            <RetentionSection config={effective} retention={retention.data} error={errors.retention} onChange={change} />
+            <div className="new-job-column">
+              <section className="panel" aria-labelledby="sekcja-zrodlo">
+                <h2 id="sekcja-zrodlo">Źródło materiału</h2>
+                <FileQueue
+                  uploads={uploads}
+                  jobErrors={jobErrors}
+                  leftovers={visibleLeftovers}
+                  announcement={announcement}
+                  onFiles={onFiles}
+                  onRemove={(upload) => void remove(upload)}
+                  onDiscardLeftover={(entry) => void discardLeftover(entry)}
+                />
+              </section>
+              <ReportersSection config={effective} reporters={reporters.data} hasMp3={hasMp3} onChange={change} />
+            </div>
+            <div className="new-job-column">
+              <CategoriesSection config={effective} hasMp3={hasMp3} error={errors.categories} onChange={change} />
+              <RetentionSection config={effective} retention={retention.data} error={errors.retention} onChange={change} />
+            </div>
           </div>
           <div className="action-bar">
             <div className="action-bar-messages">
