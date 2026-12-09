@@ -82,6 +82,34 @@ Ustawienia analizy (zmienne w `.env`, przekazywane do backendu i workera):
 - `VELUM_VOICE_ACCEPT` (domyślnie 0,50): próg podobieństwa głosu do próbki z profilu reportera;
 - `VELUM_ASR_UNSURE` (domyślnie 0,30): słowo osoby postronnej rozpoznane z mniejszą pewnością jest wycinane jako niezrozumiałe.
 
+### Modele mowy
+
+Analiza mowy też korzysta wyłącznie z gotowych modeli, pobieranych przy budowie obrazu do `/opt/velum/models` (bez kont i tokenów, z publicznych adresów):
+
+- Whisper (faster-whisper, domyślnie `large-v3-turbo`, nazwa z `VELUM_WHISPER_MODEL`) rozpoznaje mowę i jej język;
+- segmentacja pyannote 3.0 i wektory mówców WeSpeaker (sherpa-onnx) dzielą nagranie na mówców;
+- ECAPA (SpeechBrain) daje wektory głosu do rozpoznania reportera;
+- kNN-VC (WavLM-Large, HiFi-GAN, `torch.hub` w `/opt/velum/models/torch`) zmienia głos osób postronnych; cechy ośmiu głosów docelowych (LibriSpeech test-clean, CC BY 4.0) są liczone przy pobraniu, a nagrania nie zostają w obrazie.
+
+Obraz ustawia `HF_HUB_OFFLINE=1` i `TORCH_HOME`, więc działający system czyta modele tylko z dysku. Pierwsza budowa pobiera kilka GB (m.in. WavLM-Large ok. 1,2 GB i Whisper), a zmiana kodu aplikacji nie pobiera ich ponownie. Inny model Whispera wbudowuje się zmienną `VELUM_WHISPER_MODEL` w `.env` przed `docker compose build`; ta sama zmienna wybiera model w czasie pracy, więc budowa i uruchomienie muszą mieć ją taką samą. Praca lokalna: `uv run python -m velum_engine.models fetch .models` pobiera modele obrazu i mowy (opcja `--whisper tiny` dla szybszych testów).
+
+### Próbka głosu reportera
+
+Rozpoznanie reportera po głosie wymaga próbki: WAV, MP3 albo M4A, najwyżej 20 MB i 10 min, w której jest co najmniej 30 s mowy (według detekcji mowy). Próbka nie jest zapisywana; system przechowuje tylko zaszyfrowany wektor głosu. Dodaje się ją w polu `voice` (base64) przy zakładaniu profilu albo później przez `PUT /api/reporters/{id}/voice`. Plik MP3 można powiązać tylko z profilem, który ma próbkę głosu. Przykład (polecenia działają w `sh`, `bash` i `zsh`; `base64 < plik | tr -d '\n'` daje jedną linię na Linuksie i macOS):
+
+```bash
+{
+  printf '{"voice": "'
+  base64 < glos.wav | tr -d '\n'
+  printf '"}'
+} > body.json
+curl -k -b cookies.txt -X PUT -H "Origin: https://localhost" -H "Content-Type: application/json" \
+  --data-binary @body.json https://localhost/api/reporters/<id profilu>/voice
+rm body.json
+```
+
+Odpowiedź zawiera `"has_voice": true`. Próbka krótsza niż 30 s mowy daje 422. Przy zakładaniu profilu to samo pole `voice` dodaje się obok `photos` w treści z poprzedniej sekcji. Napisy i transkrypcję gotowego wyniku (z `[usunięto]` w miejscu wyciętych słów) pobiera `GET /api/jobs/{id}/result/subtitles?format=srt` albo `format=txt`.
+
 ### Profile reporterów
 
 Administrator zakłada profil z 3–10 zdjęć twarzy (JPEG lub PNG, do 5 MB każde, na każdym dokładnie jedna twarz). Zdjęcia nie są zapisywane: system przechowuje tylko zaszyfrowany wektor cech twarzy. Profil zakłada się przez `POST /api/reporters` w zalogowanej sesji administratora. Zdjęcia w base64 są za duże, żeby podać je w wierszu poleceń, więc treść żądania trafia najpierw do pliku (polecenia działają w `sh`, `bash` i `zsh`, na Linuksie i macOS):
@@ -102,7 +130,7 @@ rm body.json
 
 Treść żądania może mieć najwyżej ok. 70 MB (10 zdjęć po 5 MB). Backend wczytuje ją dopiero po sprawdzeniu sesji i roli administratora.
 
-Lista profili to `GET /api/reporters`, a usunięcie `DELETE /api/reporters/{id}`. Identyfikatory profili podaje się przy tworzeniu zadania w polu `reporter_ids`; twarz reportera nie jest wtedy maskowana. Plik MP3 można powiązać tylko z profilem, który ma próbkę głosu.
+Lista profili to `GET /api/reporters`, a usunięcie `DELETE /api/reporters/{id}`. Identyfikatory profili podaje się przy tworzeniu zadania w polu `reporter_ids`; twarz reportera nie jest wtedy maskowana. Plik MP3 można powiązać tylko z profilem, który ma próbkę głosu (zob. „Próbka głosu reportera”).
 
 ### Aktualizacja z wersji M1
 
