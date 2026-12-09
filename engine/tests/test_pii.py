@@ -246,3 +246,9 @@ def test_clear_cache_empties_memory():
     pii.clear_cache()
 
     assert pii._candidates.cache_info().currsize == 0
+
+
+@pytest.mark.parametrize("street", ["Ulicę", "ulicy", "ulicą", "Ulice"])
+def test_street_word_in_inflected_forms(street):
+    # Whisper zapisuje fleksyjnie: „Ulicę Mickiewicza 15”.
+    assert _types([street, "Mickiewicza", "15."]) == [(0, 3, PiiType.ADRES)]

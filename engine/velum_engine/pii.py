@@ -55,7 +55,21 @@ _DATE = re.compile(r"\d{1,2}[.\-/]\d{1,2}[.\-/]\d{4}(r\.?)?")
 _DAY = re.compile(r"\d{1,2}")
 _YEAR = re.compile(r"\d{4}(r\.?)?")
 _HOUSE = re.compile(r"\d+[a-zA-Z]?(/\d+[a-zA-Z]?)?")
-_STREET = {"ul", "ulica", "al", "aleja", "aleje", "pl", "plac", "os", "osiedle"}
+_STREET = {
+    "ul",
+    "ulica",
+    "ulicę",
+    "ulicy",
+    "ulicą",
+    "ulice",
+    "al",
+    "aleja",
+    "aleje",
+    "pl",
+    "plac",
+    "os",
+    "osiedle",
+}
 _BORN = {"ur", "urodz", "urodzony", "urodzona", "urodzeni", "urodzenia", "born", "dob"}
 # Mowa: „urodziłem się 1 lutego 1980”.
 _BORN |= {"urodziłem", "urodziłam", "urodził", "urodziła", "urodzilem", "urodzilam"}
@@ -181,7 +195,7 @@ def _date_in_words(words: Sequence[str]) -> bool:
 def _street_end(words: Sequence[str], name: int, default: int) -> int:
     """Koniec adresu: słowo z numerem domu w kilku słowach od ``name`` albo ``default``."""
     for j in range(name, min(len(words), name + _MAX_STREET_WORDS)):
-        if _HOUSE.fullmatch(_clean(words[j])):
+        if _HOUSE.fullmatch(_clean(words[j]).rstrip(".")):
             return j + 1
     return default
 
