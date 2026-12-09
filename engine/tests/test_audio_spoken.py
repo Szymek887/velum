@@ -76,3 +76,68 @@ def test_plain_words_untouched():
 
     assert normalize(words, PL) == words
     assert normalize("it was a dot on the map".split(), EN) == "it was a dot on the map".split()
+
+
+def test_phone_and_pesel_dictated_digit_by_digit():
+    phone = "mój numer sześć zero cztery jeden dwa trzy cztery pięć sześć".split()
+    pesel = "pesel cztery cztery zero pięć jeden cztery zero jeden trzy pięć dziewięć".split()
+
+    assert [(s.start, s.end, s.type) for s in find_pii(normalize(phone, PL), PL)] == [
+        (2, 11, PiiType.TELEFON)
+    ]
+    assert [(s.start, s.end, s.type) for s in find_pii(normalize(pesel, PL), PL)] == [
+        (1, 12, PiiType.PESEL)
+    ]
+
+
+def test_english_phone_dictated_digit_by_digit():
+    words = "my number is six oh four one two three four five six".split()
+
+    result = normalize(words, EN)
+
+    assert [(s.start, s.end, s.type) for s in find_pii(result, EN)] == [(3, 12, PiiType.TELEFON)]
+    assert pii_words(result, EN) == set(range(3, 12))
+
+
+def test_account_number_dictated_digit_by_digit():
+    digits = "zero jeden dwa trzy cztery pięć sześć siedem osiem dziewięć".split()
+    nrb = "61109010140000071219812874"
+    words = ["konto"] + [digits[int(d)] for d in nrb]
+
+    spans = find_pii(normalize(words, PL), PL)
+
+    assert [(s.start, s.end, s.type) for s in spans] == [(1, 27, PiiType.KONTO)]
+
+
+def test_birth_date_with_two_word_day():
+    words = (
+        "urodziłem się dwudziestego pierwszego marca tysiąc dziewięćset dziewięćdziesiątego "
+        "pierwszego roku"
+    ).split()
+
+    result = normalize(words, PL)
+
+    assert result[:6] == ["urodziłem", "się", "21", "", "marca", "1991"]
+    assert [(s.start, s.end, s.type) for s in find_pii(result, PL)] == [
+        (0, 9, PiiType.DATA_URODZENIA)
+    ]
+
+
+def test_at_and_dot_words_outside_email_stay_words():
+    for text, language in (
+        ("ta małpa w zoo", PL),
+        ("John Smith at the station", EN),
+        ("spotkajmy się at noon kropka", PL),
+    ):
+        assert normalize(text.split(), language) == text.split()
+
+
+def test_at_needs_domain_after_it():
+    assert normalize("jan małpa gmail kropka com".split(), PL)[1] == "@"
+    assert normalize("john at example dot org".split(), EN)[1] == "@"
+    assert normalize("jan małpa gmail.com".split(), PL)[1] == "@"
+
+
+def test_chain_of_dots_needs_the_email_to_end_in_domain():
+    assert normalize("tak kropka dalej kropka".split(), PL) == "tak kropka dalej kropka".split()
+    assert normalize("jan kropka kowalski kropka com".split(), PL)[1] == "."

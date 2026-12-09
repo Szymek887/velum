@@ -178,18 +178,31 @@ def _is_domain(word: str) -> bool:
 
 
 def _symbols(words: Sequence[str]) -> list[str]:
-    """„małpa” i „kropka” w adresie e-mail na „@” i „.”; zwykłe „kropka” zostaje."""
-    result = list(words)
+    """„małpa” i „kropka” w adresie e-mail na „@” i „.”; poza adresem zostają słowami."""
     keys = [_key(w) for w in words]
-    for i, key in enumerate(keys):
-        if key in _AT and 0 < i < len(words) - 1:
+
+    def at_mark(i: int) -> bool:
+        # „małpa” między dwoma słowami, a za domeną: „gmail.com” albo „gmail kropka com”.
+        if keys[i] not in _AT or not 0 < i < len(words) - 1:
+            return False
+        if _is_domain(words[i + 1]):
+            return True
+        rest = range(i + 2, min(len(words) - 1, i + 2 + _AT_LOOKAHEAD))
+        return any(keys[j] in _DOT and _is_domain(words[j + 1]) for j in rest)
+
+    def dot_mark(i: int) -> bool:
+        if keys[i] not in _DOT or not 0 < i < len(words) - 1:
+            return False
+        chained = i + 2 < len(words) and dot_mark(i + 2)
+        local_part = any(at_mark(j) for j in range(i + 2, min(len(words), i + 2 + _AT_LOOKAHEAD)))
+        return _is_domain(words[i + 1]) or chained or local_part
+
+    result = list(words)
+    for i in range(len(words)):
+        if at_mark(i):
             result[i] = "@"
-        elif key in _DOT and 0 < i < len(words) - 1:
-            after = keys[i + 2 :]
-            chained = bool(after) and after[0] in _DOT
-            local_part = any(k in _AT for k in after[:_AT_LOOKAHEAD])
-            if _is_domain(words[i + 1]) or chained or local_part:
-                result[i] = "."
+        elif dot_mark(i):
+            result[i] = "."
     return result
 
 
