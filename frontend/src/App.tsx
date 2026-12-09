@@ -11,6 +11,7 @@ import { AppShell } from './layout/AppShell'
 import { LoginPage } from './pages/auth/LoginPage'
 import { JobsPage } from './pages/jobs/JobsPage'
 import { NewJobPage } from './pages/jobs/NewJobPage'
+import { ReviewPage } from './pages/review/ReviewPage'
 
 const EVERYONE: Role[] = ['operator', 'redaktor', 'admin', 'iod']
 
@@ -49,6 +50,14 @@ const routes: RouteObject[] = [
         element: (
           <RequireRole roles={CREATORS}>
             <JobsPage />
+          </RequireRole>
+        ),
+      },
+      {
+        path: 'zadania/:id/przeglad',
+        element: (
+          <RequireRole roles={CREATORS}>
+            <ReviewPage />
           </RequireRole>
         ),
       },
