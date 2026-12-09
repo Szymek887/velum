@@ -13,6 +13,13 @@ Wersje pochodzą z `uv.lock`, a licencje bibliotek z metadanych pakietów. Licen
 | PP-OCRv6 (detekcja i rozpoznawanie tekstu), klasyfikator kierunku PP-OCR | tekst w kadrze | PaddleOCR, w pakiecie `rapidocr` | Apache-2.0 | bez ograniczeń |
 | `pl_core_news_sm` 3.8.0 | imiona i nazwiska w tekście polskim | spaCy | GPL-3.0 | ok przy dostarczeniu kodu systemu na GPL albo wymiana modelu |
 | `en_core_web_sm` 3.8.0 | imiona i nazwiska w tekście angielskim | spaCy | MIT | bez ograniczeń |
+| Whisper (`tiny` w testach, `large-v3-turbo` domyślnie), wagi przekonwertowane do CTranslate2 | transkrypcja mowy | OpenAI, pobierane przez `faster-whisper` z Hugging Face | MIT | bez ograniczeń |
+| Segmentacja mówców pyannote 3.0 (`sherpa-onnx-pyannote-segmentation-3-0`) | diaryzacja | wydanie `speaker-segmentation-models` projektu sherpa-onnx | MIT | bez ograniczeń |
+| WeSpeaker ResNet34 VoxCeleb (`wespeaker_en_voxceleb_resnet34_LM.onnx`) | wektory mówców w diaryzacji | wydanie `speaker-recongition-models` projektu sherpa-onnx | kod WeSpeaker: Apache-2.0; **licencję wag z karty modelu sprawdzić przy wdrożeniu** (model wytrenowany na VoxCeleb) | do sprawdzenia warunków wag i zbioru VoxCeleb |
+| ECAPA-TDNN VoxCeleb (`speechbrain/spkrec-ecapa-voxceleb`) | rozpoznanie reportera po głosie | SpeechBrain, Hugging Face | Apache-2.0 (model wytrenowany na VoxCeleb) | do sprawdzenia warunków zbioru VoxCeleb |
+| WavLM-Large i HiFi-GAN (kNN-VC) | zmiana głosu | `bshall/knn-vc`, wydanie `v0.1` | kNN-VC: MIT; WavLM: MIT | bez ograniczeń |
+| LibriSpeech `test-clean`, 8 mówców po ok. 5 min | głosy docelowe zmiany głosu (zapisane tylko jako cechy WavLM; nagrań nie przechowujemy) | OpenSLR | CC BY 4.0 (wymagane uznanie autorstwa: Panayotov i in.) | bez ograniczeń, z uznaniem autorstwa |
+| Piper i głosy `pl_PL-gosia-medium`, `pl_PL-darkman-medium`, `en_US-lessac-medium`, `en_US-ryan-medium` | synteza nagrań do testów (tylko grupa `dev`, nie trafia do obrazu) | `rhasspy/piper-voices` | głosy: licencje z kart modeli; pakiet `piper-tts` 1.9.0: GPL-3.0-or-later (nie MIT, jak sądzono przy planowaniu) | nie dotyczy: tylko testy |
 
 ## Biblioteki silnika (`engine`)
 
@@ -26,8 +33,27 @@ Wersje pochodzą z `uv.lock`, a licencje bibliotek z metadanych pakietów. Licen
 | `rapidocr` | 3.10.0 | Apache-2.0 | |
 | `trackers` (ByteTrack) | 2.7.1 | Apache-2.0 | ciągnie `supervision` (MIT) |
 | `opencv-python-headless`, `opencv-python` | 5.1.0.95 | Apache-2.0 | |
-| `scikit-image`, `scipy` | 0.26.0, 1.18.1 | BSD-3-Clause | zależności `insightface` |
+| `scikit-image`, `scipy` | 0.26.0, 1.18.1 | BSD-3-Clause | `scipy` jest też zależnością bezpośrednią (M5), `scikit-image` ciągnie `insightface` |
 | `spacy` | 3.8.18 | MIT | |
+| `faster-whisper` | 1.2.1 | MIT | używa `ctranslate2` 4.9.2 (MIT) |
+| `sherpa-onnx`, `sherpa-onnx-core` | 2.0.4 | Apache-2.0 | `sherpa-onnx-core` zawiera własny `onnxruntime`, niezależny od tego z M4 |
+| `speechbrain` | 1.1.2 | Apache-2.0 | ciągnie `huggingface-hub` (Apache-2.0), `sentencepiece` (Apache-2.0), `hyperpyyaml` (Apache-2.0) |
+| `torch`, `torchaudio` (wersja CPU z indeksu `download.pytorch.org/whl/cpu`) | 2.15.0, 2.11.1 | BSD-3-Clause (PyTorch); w kole także składniki Apache-2.0, MIT, BSL-1.0 | wariant GPU poza zakresem |
+| `piper-tts` (tylko grupa `dev`) | 1.9.0 | GPL-3.0-or-later | tylko testy; nie jest instalowany w obrazie |
+
+### Zależności przechodnie pominięte w M4
+
+Biblioteki ciągnięte pośrednio przez pakiety wizji, nieujęte wcześniej w liście (M4 pkt 9). Nowych licencji GPL i AGPL poza opisanymi (`av`, `pl_core_news_sm`, `piper-tts` w testach) nie ma.
+
+| Paczka | Licencja | Skąd |
+|---|---|---|
+| `pillow` | MIT-CMU (HPND) | `insightface`, `rapidocr`, `matplotlib` |
+| `onnx` | Apache-2.0 | `insightface` |
+| `shapely`, `pyclipper` | BSD-3-Clause, MIT | `rapidocr` |
+| `matplotlib` | licencja matplotlib (oparta na licencji PSF) | `insightface`, `supervision` |
+| `omegaconf` | BSD-3-Clause | `rapidocr` |
+| `protobuf` | BSD-3-Clause | `onnx` |
+| `requests` | Apache-2.0 | wiele pakietów |
 
 ## Biblioteki backendu (`backend`)
 
