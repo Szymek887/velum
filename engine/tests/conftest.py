@@ -57,13 +57,14 @@ def _voice_files(voice: str) -> tuple[Path, Path]:
 
 @pytest.fixture(scope="session")
 def tts():
-    """``tts(tekst, głos) -> np.ndarray``: mowa Piper, 16 kHz mono float32 (tylko testy).
+    """``tts(tekst, głos, *, length_scale=None) -> np.ndarray``: mowa Piper, 16 kHz mono float32
+    (tylko testy; ``length_scale`` > 1 spowalnia mowę, co ułatwia rozpoznanie liczb).
 
     Głosy trafiają do ``.models/test-voices``. Bez Pipera, sieci i pobranych głosów test jest
     pomijany.
     """
     try:
-        from piper_tts import PiperVoice
+        from piper_tts import PiperVoice, SynthesisConfig
     except ImportError as error:
         pytest.skip(f"brak pakietu piper-tts (synteza mowy do testów): {error}")
 
@@ -71,7 +72,7 @@ def tts():
 
     loaded = {}
 
-    def synthesize(text: str, voice: str) -> np.ndarray:
+    def synthesize(text: str, voice: str, *, length_scale: float | None = None) -> np.ndarray:
         if voice not in VOICE_PATHS:
             raise ValueError(f"nieznany głos testowy: {voice}")
         if voice not in loaded:
@@ -81,7 +82,8 @@ def tts():
                 pytest.skip(f"brak głosu {voice} i dostępu do sieci: {error}")
             loaded[voice] = PiperVoice.load(model, config_path=config)
         piper_voice = loaded[voice]
-        chunks = [chunk.audio_float_array for chunk in piper_voice.synthesize(text)]
+        syn_config = SynthesisConfig(length_scale=length_scale) if length_scale else None
+        chunks = [chunk.audio_float_array for chunk in piper_voice.synthesize(text, syn_config)]
         audio = np.concatenate(chunks).astype(np.float32)
         rate = piper_voice.config.sample_rate
         if rate != 16_000:
