@@ -1,4 +1,5 @@
 import io
+import json
 from datetime import timedelta
 
 import pytest
@@ -63,6 +64,28 @@ def test_save_and_load_roundtrip(db, vault, job):
 
     assert analysis_store.load_tracks(db, vault, job.id) == _result().tracks
     assert analysis_store.load_segments(db, vault, job.id) == _result().segments
+
+
+def test_load_segments_accepts_words_without_probability(db, vault, job):
+    old_words = [{"text": "Jan", "start_ms": 0, "end_ms": 300, "is_pii": True, "pii_type": "imie"}]
+    db.add(
+        SpeechSegment(
+            job_id=job.id,
+            speaker="S1",
+            is_reporter=False,
+            start_ms=0,
+            end_ms=300,
+            words_enc=vault.seal(
+                job.id, analysis_store.WORDS_CONTEXT, json.dumps(old_words).encode()
+            ),
+        )
+    )
+    db.commit()
+
+    (segment,) = analysis_store.load_segments(db, vault, job.id)
+
+    assert segment.words[0].probability is None
+    assert segment.language is None
 
 
 def test_frames_and_words_not_stored_in_plaintext(db, vault, job):
