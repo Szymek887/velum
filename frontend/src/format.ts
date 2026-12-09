@@ -66,6 +66,20 @@ export function formatTimecode(ms: number, fps?: readonly [number, number] | nul
   return `${base}:${pad(Math.min(frame, Math.ceil(rate) - 1))}`
 }
 
+/** Odwrotność `formatTimecode`: `gg:mm:ss:kk` (klatki tylko przy znanym fps) → ms; `null`, gdy zapis jest błędny. */
+export function parseTimecode(text: string, fps?: readonly [number, number] | null): number | null {
+  const match = /^(\d{1,2}):(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(text.trim())
+  if (!match) return null
+  const [, h, m, s, f] = match
+  if (Number(m) > 59 || Number(s) > 59) return null
+  const seconds = Number(h) * 3600 + Number(m) * 60 + Number(s)
+  if (f === undefined) return seconds * 1000
+  if (!fps) return null
+  const rate = fps[0] / fps[1]
+  if (Number(f) >= Math.ceil(rate)) return null
+  return seconds * 1000 + (Number(f) * 1000) / rate
+}
+
 const pluralRules = new Intl.PluralRules('pl-PL')
 
 /** Polska odmiana liczebnika: formy `[1, 2–4, 5+]`, np. `['dzień', 'dni', 'dni']`. */

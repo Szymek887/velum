@@ -5,6 +5,7 @@ import {
   formatRetention,
   formatSize,
   formatTimecode,
+  parseTimecode,
   plural,
 } from './format'
 
@@ -47,5 +48,20 @@ describe('format', () => {
     expect(formatRetention(3600)).toBe('1 godzina')
     expect(formatRetention(5)).toBe('5 sekund')
     expect(formatRetention(120)).toBe('2 minuty')
+  })
+})
+
+describe('parseTimecode', () => {
+  it('reads timecodes written by formatTimecode', () => {
+    expect(parseTimecode('00:04:12:08', [25, 1])).toBe(252_320)
+    expect(parseTimecode(' 0:00:02:00 ', [25, 1])).toBe(2000)
+    expect(parseTimecode('00:00:03', [25, 1])).toBe(3000)
+  })
+
+  it('rejects malformed input and frames past the second', () => {
+    expect(parseTimecode('2 s', [25, 1])).toBeNull()
+    expect(parseTimecode('00:00:61:00', [25, 1])).toBeNull()
+    expect(parseTimecode('00:00:01:25', [25, 1])).toBeNull()
+    expect(parseTimecode('00:00:01:05', null)).toBeNull()
   })
 })
