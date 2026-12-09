@@ -452,3 +452,62 @@ Stan `main` na 741f43f. Co z M4 dotyczy M5:
 - [ ] **Krok 3:** README: „Modele mowy” (pobierane przy budowie obrazu, bez tokenów), „Próbka głosu reportera” (przykład `curl` działający w `sh`, `bash` i `zsh`), opis `VELUM_WHISPER_MODEL`, `VELUM_VOICE_METHOD`, `VELUM_VOICE_ACCEPT`, `VELUM_ASR_UNSURE`.
 - [ ] **Krok 4:** sekcje „Realizacja” i „Do rozważenia później” w tym planie (co najmniej: pamięć renderu przy 3 zadaniach, wagi etapów postępu, wybór mówcy przez redaktora w M6, GPU dla Whispera i kNN-VC, pomiary NF-04, NF-05, NF-13 w M9).
 - [ ] **Krok 5:** commity: `build(deploy): wbuduj modele mowy w obraz workera`, `docs: opisz modele mowy, próbkę głosu i ustawienia analizy mowy`, `docs: uzupełnij plan M5 o realizację i weryfikację`.
+
+## Realizacja
+
+### Zmiany względem planu
+
+- **Diaryzacja przez sherpa-onnx** (segmentacja pyannote 3.0 w ONNX i wektory WeSpeaker) zamiast pakietu pyannote.audio: bez konta i tokenu przy budowie obrazu. Zapis w `docs/decyzje/0002-modele-mowy.md`.
+- **ECAPA ładowane wprost z wag** (`embedding_model.ckpt`, `mean_var_norm_emb.ckpt` przez `load_hyperpyyaml` i domyślne hooki SpeechBrain), bo `from_hparams` zawodzi na Windows (dowiązania symboliczne) i wymaga plików klasyfikatora, których nie pobieramy. Wynik jest bit w bit taki sam jak z `from_hparams`.
+- **kNN-VC przetwarza fragment otrzymany z renderu w całości** (render sam dzieli przedziały na ≤ 30 s), a nie dzieli go z zakładką w konwerterze. `torch.hub` dostaje katalog tylko na czas bloku (`torch_hub_dir`), więc ani pobieranie, ani praca nie zmieniają `TORCH_HOME` procesu. Obraz ustawia `TORCH_HOME` tylko dla narzędzi uruchamianych ręcznie.
+- **Obraz Docker:** bez sekretu budowania (żaden z modeli nie wymaga tokenu); zamiast niego argument `VELUM_WHISPER_MODEL` (budowa) z tą samą nazwą co ustawienie pracy. `libsndfile1` niepotrzebny (kółko `soundfile` ma bibliotekę w pakiecie).
+- **Napisy** (`result.srt`, `result.txt`) leżą na dysku obok wyniku i znikają razem z nim (decyzja kontrolera); zawierają tylko słyszalną w wyniku mowę, wycięte słowa to `[usunięto]`. Jeśli dokumentacja wymaga szyfrowania wyników, poprawka w M7/M8.
+- **Wycięcie słowa** jest wydłużane o ogon mowy (`extend_word_ends`, ciągła energia do 500 ms), bo czasy końca słów Whispera bywały krótsze nawet o ok. 0,3 s i końcówka adresu zostawała słyszalna; kompromis: do 500 ms sąsiedniego słowa może zostać uciętych.
+- **Testy całościowe** (`test_audio_end_to_end.py`) używają Whispera `small` do wycinania danych (tiny/base mylą polskie adresy i numery) i syntezy bez szumu (`deterministic=True`); Piper jest inaczej niedeterministyczny i wyniki ASR zmieniały się między uruchomieniami.
+
+### Poprawki znalezione w przeglądach zadań
+
+- Task 3: wyjątek z callbacku postępu przerywa diaryzację; puste i bardzo krótkie nagranie nie woła sherpy.
+- Task 5 (dane osobowe w mowie): numery dyktowane cyfra po cyfrze, data z dwusłowowym dniem, przycięcie wycięcia do segmentu, „małpa” i „kropka” zamieniane tylko w adresie e-mail.
+- Task 8 (render): crossfade wpuszczał oryginał osoby postronnej na granicach przedziału; konwerter był tworzony po całym wideo (błąd modelu kosztował cały render); ogon dźwięku był gubiony przy wideo ze zmianą głosu; brak postępu przy zmianie głosu groził decyzją watchdoga (300 s).
+- Task 10: wektor głosu (192) był odszyfrowywany jak wektor twarzy (512) i wywróciłby analizę każdego zadania z takim profilem; AAD rozróżnia teraz szyfrogram twarzy i głosu.
+- Task 11: napisy zadania bez mowy nie są zapisywane; plansza napisu najwyżej 6 s; próg diaryzacji czytany z `VELUM_DIARIZATION_THRESHOLD`.
+- Task 12 (test całościowy): **angielski adres e-mail podyktowany słowami z kropką przyklejoną do słowa nie był wykrywany** (domena zostawała słyszalna); odmieniona ulica („Ulicę”) i numer domu z kropką („15.”) nie były rozpoznawane (numer zostawał słyszalny); pokrycie e-maila 0,49–0,68 wzrosło do 1,00, a imienia, adresu i telefonu do co najmniej 0,9.
+- Task X1: **twarze w zbliżeniu i średnie twarze w niskiej rozdzielczości nie były wykrywane** (defekt M4: `det_size = 1920` powiększał je ponad największe kotwice SCRFD); detektor działa teraz na dwóch rozmiarach (640 i 1920) ze wspólnym NMS, koszt ok. +120 ms na klatkę 1080p. Test WER kNN-VC był niestabilny (losowy głos × szum syntezy × ziarnistość 13 słów); ocenia teraz całą pulę ośmiu głosów, każdy z osobna.
+
+### Pomiary (CPU, 16 wątków, modele z `.models/`)
+
+- **Podobieństwo ECAPA** (Piper, ok. 5 s): ten sam głos 0,83–0,87, różne głosy 0,13–0,16. Po kNN-VC oryginał–konwersja 0,14–0,37, konwersja–konwersja innych mówców 0,16–0,34, czyli poniżej `voice_accept` = 0,50. Po całym renderze (Task 12) rozmówcy 0,15–0,43; reporter po renderze 0,94 (T-24), korelacja przebiegu 0,994.
+- **McAdams** nie ukrywa mówcy według progu NF-13: podobieństwo do oryginału 0,70 przy α = 0,89 (na syntezie). Domyślny jest więc kNN-VC.
+- **Koszt kNN-VC:** 0,53 s zegarowo i 1,85 s czasu procesora na 1 s dźwięku (17 s dźwięku); wczytanie modelu kilka sekund przy pierwszej konwersji.
+- **WER** (Whisper tiny, synteza): transkrypcja 0,25 (próg 0,35); po kNN-VC oryginał 0,08, konwersje 0,04–0,27 (najsłabszy głos puli 260: 0,27, wzrost +0,19 przy limicie +0,25).
+- **Testy całościowe** (Task 12, CPU): T-23 (MP3) analiza 19 s, render 16 s; T-10 analiza 12–20 s, render 6,5 s; język auto analiza 17 s, render 5 s; T-24 (MP4, 2 kl/s) analiza 93–97 s (przy 5 kl/s 214 s, głównie detekcja sześciu twarzy), render 8 s; T-04 analiza 9 s, render 11 s. Cały moduł ok. 240 s.
+- **Detekcja twarzy** (Task X1, klatka 1080p, średnia z 10): 1920 — 1090 ms; 640 + 1920 — 1212 ms (+11%); z wektorami ArcFace 1398 i 1550 ms.
+- **Zestawy:** `uv run pytest engine/tests -q` — 340 passed, 2 skipped (557 s); `ruff check` i `ruff format --check` bez błędów.
+
+### Weryfikacja na działającym stosie: NIE WYKONANA
+
+Docker Desktop nie uruchamia silnika na maszynie deweloperskiej (martwe gniazda w `%LOCALAPPDATA%\Docker\run`), więc kroki poniżej czekają na Dockera i **muszą zostać wykonane przed scaleniem**:
+
+- budowa obrazu (`docker compose build`) z modelami mowy, w tym **rozmiar obrazu przed i po** (nie zmierzony; zmiana to Whisper `large-v3-turbo`, kNN-VC z WavLM-Large, PyTorch CPU, SpeechBrain i modele sherpa-onnx);
+- skrypt `m5_stack_check.py` (httpx, poza repozytorium, napisany, ale nieuruchomiony i niesprawdzony na stosie; opis przygotowania materiałów i nakładki `internal: true` w jego nagłówku) sprawdzający: profil z próbką 20 s → 422, 40 s → 201 i `has_voice`, brak próbki w bazie i na dysku, T-23 (MP3 z profilem bez głosu odrzucone, z głosem wynik z tym samym kodekiem, częstotliwością i liczbą kanałów), T-10 i T-24, napisy SRT i TXT, T-04, postęp w trakcie analizy mowy i `heartbeat_at` nie starszy niż 60 s;
+- praca workera bez dostępu do internetu (sieć `internal: true` w teście), w tym odczyt `torch.hub` z katalogu tylko do odczytu dla użytkownika `velum` (uid 1000); nie potwierdzone, że `torch.hub.load(..., trust_repo=True)` nie próbuje zapisać pliku listy zaufanych repozytoriów w `TORCH_HOME/hub`;
+- **testy backendu z Postgresem** (`uv run pytest backend/tests`): w M5 zebrane (448 testów) i sprawdzone statycznie, ale nieuruchomione, bo testcontainers wymagają Dockera. Dotyczy zadań 2, 10 i 11 (migracja `0006`, szyfrowanie wektora głosu, `POST` i `PUT` próbki głosu, worker, napisy).
+
+Sprawdzone statycznie: `docker compose config -q` (także z `docker-compose.gpu.yml`) przechodzi; argument `VELUM_WHISPER_MODEL` trafia do budowy, a pięć ustawień analizy mowy do wszystkich usług.
+
+## Do rozważenia później
+
+1. **Pamięć renderu przy trzech zadaniach.** Render dekoduje cały dźwięk do pamięci (30 min stereo 48 kHz `float32` ≈ 690 MB, szczyt `decode_audio` ok. 3 razy tyle), a każdy z trzech procesów workera ładuje własne modele (Whisper, WavLM-Large, ECAPA). Zmierzyć szczyt pamięci przy trzech zadaniach naraz i ewentualnie przetwarzać dźwięk strumieniowo albo ograniczyć współbieżność renderu.
+2. **Wagi etapów postępu (M3 pkt 3).** `_Phases` dzieli postęp po równo między obraz i mowę, a analiza mowy na CPU (Whisper, diaryzacja) trwa wielokrotnie dłużej od analizy obrazu z krokiem 5; pasek postępu i szacowany czas są przez to nierówne. Do zmierzenia na materiale 30 min i ustawienia wag.
+3. **Wybór mówcy przez redaktora (M6).** Reporter widoczny w kadrze z drugą osobą nie jest rozstrzygany regułą twarzy i jest traktowany jak osoba postronna (głos zmieniony); redaktor powinien móc wskazać mówcę i przywrócić niezrozumiałe fragmenty (`niezrozumiale`), oraz zobaczyć ostrzeżenie w konfiguracji zadania.
+4. **GPU dla Whispera i kNN-VC.** Obraz ma PyTorch w wersji CPU i `faster-whisper` na CPU; `docker-compose.gpu.yml` nie przyspiesza mowy. kNN-VC kosztuje 0,53 s zegarowo na 1 s dźwięku, więc 30 min rozmowy to ok. 16 min samego renderu. Wariant obrazu z CUDA (`torch`, `ctranslate2`) i pomiar na serwerze referencyjnym.
+5. **Pomiary na prawdziwym materiale (M9):** NF-04 (czas przetwarzania względem długości nagrania, w tym trzy zadania naraz), NF-05 (skuteczność wycinania danych osobowych w mowie, dotąd synteza Piper i krótkie nagrania), NF-13 (zasłonięcie mówcy: ECAPA ≥ `voice_accept` 0,50 do potwierdzenia na zbiorze klienta; WER po kNN-VC na prawdziwych głosach przy marginesie 0,04 w teście; McAdams nie spełnia progu na syntezie).
+6. **Wydajność kNN-VC:** model ładowany przy każdym renderze (kilka sekund) zamiast raz na proces; cisza do 25 ms na końcu każdego fragmentu 30 s i możliwe kliknięcia na złączach fragmentów (brak zakładki); brak kontroli `isfinite` na wyjściu modelu. Do poprawy razem z pomiarami (pkt 5).
+7. **Pula głosów docelowych.** Głos 260 jest najsłabszy pod względem zrozumiałości (WER +0,19), a 6930 drugi (+0,15); kandydaci do przycięcia puli lub wymiany po pomiarze na prawdziwych nagraniach.
+8. **Wycięcie słów.** `extend_word_ends` ignoruje początek następnego słowa i może uciąć do 500 ms sąsiedniego; `_bounds` nie zna tur reportera bez słów (bip może zahaczyć ok. 0,5 s); `_bounds` ma złożoność O(n²) przy bardzo długich transkrypcjach; napisy mają wydłużony `end_ms`.
+9. **Dane osobowe w mowie, luki (NF-05):** dwucyfrowe lata urodzenia nie są wykrywane; co najmniej 9 pojedynczych cyfr daje fałszywy telefon lub PESEL (nadmiar maski); „dowód ABC123456” bez wykrycia (prawdopodobnie suma kontrolna, do sprawdzenia); transkrypcja Whispera `tiny` skleja „Jan Kowalski” w jedno słowo, więc produkcyjny model i jakość podziału słów trzeba sprawdzić na prawdziwych nagraniach.
+10. **Duże twarze.** Detektor nie ma przebiegu dla twarzy większych niż cały kadr (InsightFace używa domyślnie także 128; koszt znikomy, brak przypadku testowego).
+11. **Napisy jako jawny plik na dysku.** `ResultFile` nie podlega retencji, więc transkrypcja wypowiedzi osób postronnych (bez danych osobowych) zostaje do usunięcia wyniku; jeśli dokumentacja wymaga szyfrowania wyników, zaszyfrować albo generować napisy z segmentów na żądanie (ale segmenty znikają po retencji). Do M7/M8 i UI: `JobOut` nie informuje o dostępności napisów.
+12. **Licencje (NF-23, M9):** WeSpeaker ResNet34 (wektory sherpa-onnx) i głosy Piper (tylko testy) wymagają potwierdzenia; kNN-VC (MIT) i LibriSpeech (CC BY 4.0) wymagają wzmianki o autorach w dokumentacji; Piper TTS (GPL) jest tylko w zależnościach deweloperskich i nie trafia do obrazu.
+13. **Drobne:** w `.env.example` jest już `VELUM_DIARIZATION_THRESHOLD` (teraz czytany); `torch_hub_dir` używa prywatnego `torch.hub._hub_dir`; `mean_var_norm_emb` jest ładowane, choć `embed` go nie używa; fabryki analizatora typowane jako `object` zamiast `Protocol`; brak testu MP3 w workerze; ogólny komunikat błędu przy braku modeli mowy w obrazie; łączenie fragmentów 30 s bez przejścia.
