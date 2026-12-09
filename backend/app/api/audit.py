@@ -40,11 +40,12 @@ def read_audit_log(
     offset: Annotated[int, Query(ge=0)] = 0,
     action: str | None = None,
     user_id: int | None = None,
+    login: str | None = None,
     since: Annotated[datetime | None, Query(alias="from")] = None,
     until: Annotated[datetime | None, Query(alias="to")] = None,
 ) -> AuditPage:
     """Wpisy od najnowszych. ``action`` zakończone kropką (np. ``job.``) filtruje po
-    prefiksie; ``from`` włącznie, ``to`` wyłącznie."""
+    prefiksie; ``login`` wybiera wpisy jednego użytkownika; ``from`` włącznie, ``to`` wyłącznie."""
     query = select(AuditLog, User.login).outerjoin(User, User.id == AuditLog.user_id)
     if action is not None:
         if action.endswith("."):
@@ -53,6 +54,9 @@ def read_audit_log(
             query = query.where(AuditLog.action == action)
     if user_id is not None:
         query = query.where(AuditLog.user_id == user_id)
+    if login is not None:
+        # Filtr po loginie: IOD nie ma dostępu do listy kont, więc nie zna ich identyfikatorów.
+        query = query.where(User.login == login.strip().lower())
     if since is not None:
         query = query.where(AuditLog.created_at >= since)
     if until is not None:

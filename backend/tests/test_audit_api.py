@@ -64,6 +64,22 @@ def test_audit_log_filters_by_action_and_user(client, db):
     assert [i["action"] for i in by_user["items"]] == ["auth.login_success"]
 
 
+def test_audit_filters_by_login(client, db):
+    admin = make_user(db, login="admin", role=Role.ADMIN)
+    make_user(db, login="iod", role=Role.IOD)
+    _seed(db, 2)
+    record(db, Action.USER_CREATED, user_id=admin.id, ip=None, object_type="user", object_id=9)
+    db.commit()
+    log_in(client, "iod")
+
+    page = client.get("/api/audit", params={"login": " Admin "}).json()
+    nobody = client.get("/api/audit", params={"login": "nikt"}).json()
+
+    assert page["total"] == 1
+    assert page["items"][0]["user_login"] == "admin"
+    assert nobody["total"] == 0
+
+
 def test_audit_log_cannot_be_modified_via_api(client, db):
     make_user(db, login="admin", role=Role.ADMIN)
     log_in(client, "admin")
