@@ -30,6 +30,10 @@ class VisionSettings:
     reporter_accept: float = 0.45
     reporter_review: float = 0.30
     reporter_samples: int = 10
+    # Ścieżka twarzy jest dzielona, gdy nowy wektor ma z ostatnimi wektorami ścieżki
+    # podobieństwo poniżej progu (inna osoba pod tym samym numerem ByteTracka). Ta sama osoba
+    # przy rozmyciu ruchem ma ok. 0,5, różne osoby na zdjęciu testowym najwyżej 0,21.
+    face_identity: float = 0.35
 
 
 def providers(device: str) -> list[str]:

@@ -93,7 +93,9 @@ class VisionAnalyzer:
         s = self.settings
         self._embeddings = bool(config.reporters)
 
-        def tracker(threshold: float, samples: int = 0) -> ObjectTracker:
+        def tracker(
+            threshold: float, samples: int = 0, identity: float | None = None
+        ) -> ObjectTracker:
             return ObjectTracker(
                 fps,
                 self.width,
@@ -101,13 +103,17 @@ class VisionAnalyzer:
                 threshold=threshold,
                 stride=s.stride,
                 keep_samples=samples,
+                same_identity=identity,
             )
 
         self._trackers = {}
         self._faces = self._plates = self._text = None
         if Category.TWARZE in config.categories:
-            samples = s.reporter_samples if self._embeddings else 0
-            self._trackers[TrackCategory.TWARZ] = tracker(s.face_threshold, samples)
+            if self._embeddings:
+                face_tracker = tracker(s.face_threshold, s.reporter_samples, s.face_identity)
+            else:
+                face_tracker = tracker(s.face_threshold)
+            self._trackers[TrackCategory.TWARZ] = face_tracker
             self._faces = self._detector("faces", self._embeddings)
         if Category.TEKST in config.categories:
             self._trackers[TrackCategory.TABLICA] = tracker(s.plate_threshold)

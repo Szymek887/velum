@@ -249,3 +249,43 @@ def test_analysis_through_pipeline():
     faces = [t for t in result.tracks if t.category == TrackCategory.TWARZ]
     assert len(faces) == 1 and len(faces[0].boxes) == 10
     assert seen == sorted(seen) and seen[-1] == 1.0 and len(set(seen)) > 3
+
+
+def _faces_over_time(people: dict[range, np.ndarray]):
+    """Atrapa detektora twarzy: w klatkach z zakresu ``range`` twarz o wektorze ``vector``."""
+
+    def result(call: int):
+        frame = call - 1
+        for frames, vector in people.items():
+            if frame in frames:
+                return [Detection(5, 5, 25, 30, 0.9, vector)]
+        return []
+
+    return result
+
+
+def _masked_frames(tracks) -> set[int]:
+    return {b.frame for t in tracks if t.enabled for b in t.boxes}
+
+
+def test_stranger_after_reporter_masked():
+    # Osoba postronna w miejscu reportera po krótkiej przerwie nie dziedziczy jego wyniku.
+    f = Factories()
+    f.face.result = _faces_over_time({range(0, 20): BASE, range(25, 40): OTHER})
+    config = _config(Category.TWARZE, reporters=(ReporterProfile(1, BASE[None, :]),))
+
+    tracks = _run(f.analyzer(), _info(frames=40), config, frames=40)
+
+    assert _masked_frames(tracks) >= set(range(20, 40))
+    assert not _masked_frames(tracks) & set(range(20))
+
+
+def test_gap_between_reporter_segments_stays_unmasked():
+    f = Factories()
+    f.face.result = _faces_over_time({range(0, 20): BASE, range(25, 40): BASE})
+    config = _config(Category.TWARZE, reporters=(ReporterProfile(1, BASE[None, :]),))
+
+    tracks = _run(f.analyzer(), _info(frames=40), config, frames=40)
+
+    assert not _masked_frames(tracks)
+    assert {b.frame for t in tracks for b in t.boxes} == set(range(40))

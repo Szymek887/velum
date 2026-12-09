@@ -6,6 +6,9 @@ Zasada ostrożności:
   (pierwsza klatka nowego obiektu dostaje ``tracker_id = -1``). Taka detekcja dołącza do
   ścieżki, która w sąsiedniej analizowanej klatce leży w tym samym miejscu, albo staje się
   osobną ścieżką.
+- Ścieżka nie łączy dwóch osób. Przy ``same_identity`` (wektory twarzy w ``payload``) numer
+  ByteTracka dzieli się na odcinki, gdy wektor nowej detekcji nie pasuje do ostatnich wektorów
+  odcinka; rozpoznanie reportera działa potem na każdym odcinku osobno.
 - Ścieżka, która kończy się, i ścieżka, która w ciągu 1 s zaczyna się w pobliżu, są łączone
   „mostem”: ramki w luce są interpolowane i dopisywane do obu. Most jest więc zamaskowany,
   o ile choć jedna z nich jest maskowana (np. obiekt zatrzymał się, gdy detektor go zgubił,
@@ -13,7 +16,7 @@ Zasada ostrożności:
 """
 
 import math
-from collections import defaultdict
+from collections import defaultdict, deque
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -28,6 +31,8 @@ from velum_engine.vision.geometry import Detection, to_box
 ATTACH_IOU = 0.3
 # Czas życia zgubionej ścieżki: 1 s wyrażona w klatkach przy 30 kl/s (jednostka biblioteki).
 LOST_TRACK_BUFFER_30FPS = 30
+# Tyle ostatnich wektorów odcinka służy do sprawdzenia, czy nowa detekcja to ta sama osoba.
+RECENT_SAMPLES = 5
 # Most łączy końce ścieżek, których środki dzieli najwyżej tyle największych boków ramki.
 BRIDGE_DISTANCE = 2.0
 
@@ -41,10 +46,11 @@ class TrackedObject:
 
 @dataclass
 class _Segment:
-    """Ścieżka jednego numeru ByteTracka albo pojedyncza niepotwierdzona detekcja."""
+    """Odcinek ścieżki jednej osoby."""
 
     observed: list[tuple[int, Detection]] = field(default_factory=list)
     frames: set[int] = field(default_factory=set)
+    recent: deque = field(default_factory=lambda: deque(maxlen=RECENT_SAMPLES))
 
 
 def _iou(a: Detection, b: Detection) -> float:
@@ -86,10 +92,12 @@ class ObjectTracker:
         threshold: float,
         stride: int = 1,
         keep_samples: int = 0,
+        same_identity: float | None = None,
     ) -> None:
         self.width, self.height = width, height
         self.stride = max(stride, 1)
         self.keep_samples = keep_samples
+        self.same_identity = same_identity
         # Luka do 1 s (WF-13), liczona w klatkach materiału.
         self.max_gap = math.ceil(fps) + self.stride
         self._tracker = ByteTrackTracker(
@@ -102,12 +110,23 @@ class ObjectTracker:
             minimum_consecutive_frames=1,
         )
         self._segments: list[_Segment] = []
-        self._current: dict[int, _Segment] = {}  # numer ByteTracka -> ścieżka
+        self._current: dict[int, _Segment] = {}  # numer ByteTracka -> bieżący odcinek
         self._loose: list[tuple[int, Detection]] = []
+
+    def _fits(self, segment: _Segment, payload: Any) -> bool:
+        """Czy detekcja z wektorem ``payload`` może należeć do osoby z odcinka."""
+        if self.same_identity is None or payload is None:
+            return True
+        if not segment.recent:
+            return True
+        vector = np.asarray(payload, np.float32)
+        return max(float(np.dot(r, vector)) for r in segment.recent) >= self.same_identity
 
     def _add(self, segment: _Segment, frame: int, det: Detection) -> None:
         segment.observed.append((frame, det))
         segment.frames.add(frame)
+        if self.same_identity is not None and det.payload is not None:
+            segment.recent.append(det.payload)
 
     def update(self, frame: int, detections: list[Detection]) -> None:
         if detections:
@@ -126,7 +145,8 @@ class ObjectTracker:
                 continue
             det = detections[int(idx)]
             segment = self._current.get(int(track_id))
-            if segment is None:
+            if segment is None or not self._fits(segment, det.payload):
+                # Inna osoba pod tym samym numerem: nowy odcinek, osobne rozpoznanie.
                 segment = _Segment()
                 self._segments.append(segment)
                 self._current[int(track_id)] = segment
@@ -147,7 +167,7 @@ class ObjectTracker:
             best, best_iou = None, ATTACH_IOU
             for f in range(frame - self.stride, frame + self.stride + 1):
                 for segment, other in by_frame.get(f, ()):
-                    if frame in segment.frames:
+                    if frame in segment.frames or not self._fits(segment, det.payload):
                         continue
                     iou = _iou(det, other)
                     if iou >= best_iou:

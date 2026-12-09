@@ -1,5 +1,6 @@
 import time
 
+import numpy as np
 import pytest
 
 from velum_engine.vision.geometry import Detection
@@ -167,6 +168,94 @@ def test_finish_scales_with_many_short_tracks():
 
     assert len(objects) >= 3_000
     assert elapsed < 2, elapsed
+
+
+def _vec(i: int) -> np.ndarray:
+    v = np.zeros(512, np.float32)
+    v[i] = 1.0
+    return v
+
+
+REPORTER, STRANGER = _vec(0), _vec(1)
+
+
+def _identity_tracker(**kw) -> ObjectTracker:
+    return _tracker(keep_samples=10, same_identity=0.35, **kw)
+
+
+def _owner(objects, frame: int, who: np.ndarray) -> list:
+    """Ścieżki z ramką w klatce ``frame``, których próbki to wyłącznie ``who``."""
+    return [
+        o
+        for o in objects
+        if frame in _frames(o) and o.samples and all(np.array_equal(s, who) for s in o.samples)
+    ]
+
+
+def test_identity_change_after_gap_splits_track():
+    # Osoba postronna pojawia się w miejscu zgubionego reportera w ciągu 1 s: ByteTrack daje
+    # jej ten sam numer, ale jej ramki nie mogą trafić do ścieżki z próbkami reportera.
+    t = _identity_tracker()
+    for f in range(120):
+        if f < 50:
+            t.update(f, [Detection(500, 300, 600, 420, 0.95, REPORTER)])
+        elif f >= 60:
+            t.update(f, [Detection(530, 310, 630, 430, 0.80, STRANGER)])
+        else:
+            t.update(f, [])
+
+    objects = t.finish(120)
+
+    for o in objects:
+        kinds = {int(np.argmax(s)) for s in o.samples}
+        assert len(kinds) == 1, f"ścieżka łączy dwie osoby: {kinds}"
+    reporter_frames = {f for o in objects if o.samples[0][0] == 1 for f in _frames(o)}
+    assert max(reporter_frames) < 60
+    # Luka między osobami jest zamaskowana ścieżką osoby postronnej.
+    assert all(_owner(objects, f, STRANGER) for f in range(50, 120))
+
+
+def test_identity_change_without_gap_splits_track():
+    t = _identity_tracker()
+    for f in range(60):
+        who = REPORTER if f < 30 else STRANGER
+        t.update(f, [Detection(500, 300, 600, 420, 0.9, who)])
+
+    objects = t.finish(60)
+
+    assert all(_owner(objects, f, REPORTER) for f in range(30))
+    assert all(_owner(objects, f, STRANGER) for f in range(30, 60))
+    assert not any(_owner(objects, f, REPORTER) for f in range(30, 60))
+
+
+def test_single_frame_of_other_identity_not_hidden_in_reporter_track():
+    # Klatka z inną osobą (także o niskiej pewności) w środku ścieżki reportera.
+    t = _identity_tracker(threshold=0.6)
+    for f in range(21):
+        if f == 10:
+            t.update(f, [Detection(502, 300, 602, 420, 0.5, STRANGER)])
+        else:
+            t.update(f, [Detection(500, 300, 600, 420, 0.95, REPORTER)])
+
+    objects = t.finish(21)
+
+    # Ramka osoby postronnej (x = 502) jest tylko w ścieżce z jej próbkami. Ścieżki reportera
+    # mogą mieć w tej klatce most (interpolację między swoimi końcami), ale nie jej ramkę.
+    holders = [o for o in objects if any(b.frame == 10 and b.x == 502 for b in o.boxes)]
+    assert holders
+    assert holders == _owner(objects, 10, STRANGER)
+
+
+def test_same_identity_keeps_one_track():
+    rng = np.random.default_rng(0)
+    t = _identity_tracker()
+    for f in range(40):
+        noisy = REPORTER + 0.05 * rng.standard_normal(512).astype(np.float32)
+        t.update(f, [_face(f, payload=noisy / np.linalg.norm(noisy))])
+
+    (obj,) = t.finish(40)
+
+    assert _frames(obj) == list(range(40))
 
 
 @pytest.mark.parametrize(("speed", "gap"), [(5, 9), (10, 9), (10, 19), (20, 9)])
