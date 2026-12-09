@@ -4,7 +4,7 @@ from fractions import Fraction
 import av
 import numpy as np
 
-from velum_engine.audio.signal import load_mono, speech_spans, uncovered
+from velum_engine.audio.signal import Turn, load_mono, speech_spans, uncovered
 from velum_engine.testing import make_media
 
 RATE = 16_000
@@ -61,8 +61,6 @@ def test_uncovered_ignores_short_gaps():
 
 
 def _turns(pairs):
-    from velum_engine.audio.signal import Turn
-
     return [Turn("S1", start, end) for start, end in pairs]
 
 
