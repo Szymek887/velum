@@ -1,0 +1,181 @@
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from velum_engine.audio.render import AudioEdit, apply, plan_edit
+from velum_engine.audio.settings import AudioSettings
+from velum_engine.contract import AudioRedaction, SpeechSegment, Word
+
+RATE = 48_000
+SETTINGS = AudioSettings(models_dir=Path("."))
+
+
+class InvertingConverter:
+    """Atrapa zmiany głosu: odwraca fazę, długość bez zmian."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[int, str]] = []
+
+    def convert(self, mono16k: np.ndarray, speaker: str) -> np.ndarray:
+        self.calls.append((len(mono16k), speaker))
+        return -mono16k
+
+
+def _tone(hz: float, seconds: float, channels: int = 2, rate: int = RATE) -> np.ndarray:
+    t = np.arange(int(seconds * rate)) / rate
+    return np.tile((0.1 * np.sin(2 * np.pi * hz * t)).astype(np.float32), (channels, 1))
+
+
+def _dominant_hz(x: np.ndarray, rate: int = RATE) -> float:
+    spectrum = np.abs(np.fft.rfft(x * np.hanning(len(x))))
+    return float(np.fft.rfftfreq(len(x), 1 / rate)[spectrum.argmax()])
+
+
+def _dbfs(x: np.ndarray) -> float:
+    return 20 * np.log10(max(float(np.sqrt(np.mean(x**2))), 1e-12))
+
+
+def _segment(speaker, reporter, start, end, redacted=()):
+    words = [Word("x", s, e, redacted=True) for s, e in redacted]
+    return SpeechSegment(speaker, reporter, start, end, words)
+
+
+def _ms(ms: int, rate: int = RATE) -> int:
+    return ms * rate // 1000
+
+
+def test_beep_replaces_word():
+    samples = _tone(300, 3)
+    edit = AudioEdit(((1000, 1500),), (), AudioRedaction.BIP)
+
+    out = apply(samples, RATE, edit, None, SETTINGS)
+
+    inside = out[0, _ms(1010) : _ms(1490)]
+    assert _dominant_hz(inside) == pytest.approx(1000, abs=20)
+    # Amplituda szczytowa -12 dBFS, na wszystkich kanałach.
+    assert np.abs(inside).max() == pytest.approx(10 ** (-12 / 20), rel=0.02)
+    assert np.array_equal(out[0], out[1])
+    assert _dominant_hz(out[0, : _ms(900)]) == pytest.approx(300, abs=20)
+    assert np.array_equal(out[:, : _ms(1000)], samples[:, : _ms(1000)])
+    assert np.array_equal(out[:, _ms(1500) :], samples[:, _ms(1500) :])
+    assert out.dtype == np.float32 and out.shape == samples.shape
+
+
+def test_beep_fades_in_and_out():
+    out = apply(
+        _tone(300, 3), RATE, AudioEdit(((1000, 1500),), (), AudioRedaction.BIP), None, SETTINGS
+    )
+    assert abs(out[0, _ms(1000)]) < 1e-3
+    assert np.abs(out[0, _ms(1000) : _ms(1001)]).max() < 0.06
+    assert np.abs(out[0, _ms(1499) : _ms(1500)]).max() < 0.06
+
+
+def test_silence_replaces_word():
+    edit = AudioEdit(((1000, 1500),), (), AudioRedaction.CISZA)
+
+    out = apply(_tone(300, 3), RATE, edit, None, SETTINGS)
+
+    assert _dbfs(out[:, _ms(1000) : _ms(1500)]) < -60
+    assert _dbfs(out[:, : _ms(900)]) > -30
+
+
+def test_redaction_is_clamped_to_signal_length():
+    out = apply(
+        _tone(300, 1), RATE, AudioEdit(((900, 5000),), (), AudioRedaction.CISZA), None, SETTINGS
+    )
+    assert out.shape[1] == RATE
+
+
+def test_overlap_is_converted():
+    segments = [_segment("S1", True, 0, 4000), _segment("S2", False, 3000, 6000)]
+
+    edit = plan_edit(segments, AudioRedaction.BIP, SETTINGS)
+
+    assert edit.converted == (("S2", 3000, 6000),)
+
+
+def test_bystander_unknown_is_converted_and_reporter_is_not():
+    segments = [_segment("S1", True, 0, 1000), _segment("nieznany", False, 1000, 2000)]
+    assert plan_edit(segments, AudioRedaction.BIP, SETTINGS).converted == (
+        ("nieznany", 1000, 2000),
+    )
+
+
+def test_plan_merges_touching_segments_of_one_speaker():
+    segments = [_segment("S2", False, 0, 1000), _segment("S2", False, 1000, 2000)]
+    assert plan_edit(segments, AudioRedaction.BIP, SETTINGS).converted == (("S2", 0, 2000),)
+
+
+def test_plan_uses_redacted_spans_with_padding():
+    segments = [_segment("S2", False, 0, 3000, redacted=[(1000, 1500)])]
+    edit = plan_edit(segments, AudioRedaction.CISZA, SETTINGS)
+    assert edit.redacted == ((960, 1540),)
+    assert edit.style == AudioRedaction.CISZA
+
+
+def test_reporter_only_untouched():
+    samples = _tone(300, 6)
+    segments = [_segment("S1", True, 0, 4000), _segment("S2", False, 3000, 6000)]
+    edit = plan_edit(segments, AudioRedaction.BIP, SETTINGS)
+    converter = InvertingConverter()
+
+    out = apply(samples, RATE, edit, converter, SETTINGS)
+
+    assert np.array_equal(out[:, : _ms(3000)], samples[:, : _ms(3000)])
+    assert converter.calls and converter.calls[0][1] == "S2"
+    # Środek przedziału osoby postronnej to wynik konwersji (odwrócona faza).
+    middle = slice(_ms(3100), _ms(5900))
+    assert np.corrcoef(out[0, middle], samples[0, middle])[0, 1] < -0.99
+    assert np.array_equal(out[0], out[1])
+
+
+def test_conversion_is_crossfaded_at_boundaries():
+    samples = _tone(300, 2)
+    out = apply(
+        samples,
+        RATE,
+        AudioEdit((), (("S2", 500, 1500),), AudioRedaction.BIP),
+        InvertingConverter(),
+        SETTINGS,
+    )
+    assert np.array_equal(out[:, : _ms(500)], samples[:, : _ms(500)])
+    # Na samej granicy jeszcze oryginał, 20 ms dalej już konwersja.
+    assert out[0, _ms(500)] == pytest.approx(samples[0, _ms(500)], abs=1e-4)
+    assert out[0, _ms(520) + 50] == pytest.approx(-samples[0, _ms(520) + 50], abs=0.01)
+
+
+def test_conversion_resamples_for_input_rate():
+    seen = []
+
+    class Spy:
+        def convert(self, mono16k, speaker):
+            seen.append(len(mono16k))
+            return mono16k
+
+    rate = 22_050
+    apply(
+        _tone(300, 2, 1, rate),
+        rate,
+        AudioEdit((), (("S2", 0, 1000),), AudioRedaction.BIP),
+        Spy(),
+        SETTINGS,
+    )
+    assert seen == [pytest.approx(16_000, abs=2)]
+
+
+def test_converter_missing_raises():
+    with pytest.raises(RuntimeError, match="konwerter"):
+        apply(
+            _tone(300, 1),
+            RATE,
+            AudioEdit((), (("S2", 0, 500),), AudioRedaction.BIP),
+            None,
+            SETTINGS,
+        )
+
+
+def test_beep_is_applied_after_conversion():
+    edit = AudioEdit(((1000, 1500),), (("S2", 500, 2000),), AudioRedaction.BIP)
+    out = apply(_tone(300, 3), RATE, edit, InvertingConverter(), SETTINGS)
+    assert _dominant_hz(out[0, _ms(1010) : _ms(1490)]) == pytest.approx(1000, abs=20)
