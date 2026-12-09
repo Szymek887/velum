@@ -6,6 +6,7 @@ numery spacjami i myślnikami. Wynikiem są przedziały indeksów słów bez nak
 """
 
 import re
+from bisect import bisect_left, bisect_right
 from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
@@ -196,22 +197,34 @@ def _nlp(name: str):
     return spacy.load(name, exclude=["parser", "lemmatizer", "attribute_ruler", "senter"])
 
 
+class _WordIndex:
+    """Słowa sklejone spacjami w tekst dla NER i przeliczanie znaków z powrotem na słowa."""
+
+    def __init__(self, words: Sequence[str]) -> None:
+        self.starts: list[int] = []
+        self.ends: list[int] = []
+        position = 0
+        for word in words:
+            self.starts.append(position)
+            self.ends.append(position + len(word))
+            position += len(word) + 1
+        self.text = " ".join(words)
+
+    def words(self, start_char: int, end_char: int) -> tuple[int, int]:
+        """Słowa ``[first, last)`` pokrywające znaki ``[start_char, end_char)``."""
+        first = bisect_right(self.ends, start_char)
+        last = bisect_left(self.starts, end_char)
+        return first, last
+
+
 def _names(words: Sequence[str], language: Language) -> list[Span]:
-    starts, text = [], ""
-    for word in words:
-        if text:
-            text += " "
-        starts.append(len(text))
-        text += word
-    ends = [s + len(w) for s, w in zip(starts, words, strict=True)]
+    index = _WordIndex(words)
     spans = []
     for name in _NER_MODELS[language]:
-        for ent in _nlp(name)(text).ents:
-            if ent.label_ not in _NER_LABELS:
-                continue
-            first = next(i for i, e in enumerate(ends) if e > ent.start_char)
-            last = max(i for i, s in enumerate(starts) if s < ent.end_char)
-            spans.append(Span(first, last + 1, PiiType.IMIE_NAZWISKO))
+        for ent in _nlp(name)(index.text).ents:
+            if ent.label_ in _NER_LABELS:
+                first, last = index.words(ent.start_char, ent.end_char)
+                spans.append(Span(first, last, PiiType.IMIE_NAZWISKO))
     return spans
 
 

@@ -170,3 +170,27 @@ def test_postal_code_written_with_space():
 
 def test_phone_with_0048_prefix():
     assert _types(["tel", "0048", "601", "234", "567"]) == [(1, 5, PiiType.TELEFON)]
+
+
+def test_entity_characters_map_to_words():
+    from velum_engine.pii import _WordIndex
+
+    index = _WordIndex(["Pan", "Jan", "Kowalski", "mówi"])  # "Pan Jan Kowalski mówi"
+    assert index.text == "Pan Jan Kowalski mówi"
+    assert index.words(4, 16) == (1, 3)  # „Jan Kowalski”
+    assert index.words(5, 10) == (1, 3)  # fragment słów rozszerza się na całe słowa
+    assert index.words(0, 3) == (0, 1)
+
+
+def test_entity_mapping_is_fast_on_long_transcripts():
+    # M5: transkrypcja 30 min to kilka tysięcy słów i setki nazwisk.
+    import time
+
+    from velum_engine.pii import _WordIndex
+
+    words = ["słowo"] * 20_000
+    index = _WordIndex(words)
+    started = time.perf_counter()
+    spans = [index.words(i * 6, i * 6 + 5) for i in range(0, 20_000, 2)]
+    assert spans[:2] == [(0, 1), (2, 3)]
+    assert time.perf_counter() - started < 0.5
