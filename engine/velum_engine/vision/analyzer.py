@@ -126,15 +126,16 @@ class VisionAnalyzer:
         return [to_stored(d, rotation, self.width, self.height) for d in detections]
 
     def _text_words(self, bgr: np.ndarray) -> list[Detection]:
-        words: list[Detection] = []
-        for line in self._text.detect(bgr):
-            if self.config.text_strict_mode:
-                words.extend(line.words)
-                continue
-            texts = [w.payload for w in line.words]
-            for i in sorted(pii_words(texts, self.config.language)):
-                words.append(line.words[i])
-        return words
+        """Słowa z danymi osobowymi (w trybie ścisłym wszystkie).
+
+        Dane osobowe są szukane w całym tekście klatki naraz, więc numer albo nazwisko
+        przeniesione do następnej linii też jest wykrywane.
+        """
+        words = [w for line in self._text.detect(bgr) for w in line.words]
+        if self.config.text_strict_mode:
+            return words
+        flagged = pii_words([w.payload for w in words], self.config.language)
+        return [words[i] for i in sorted(flagged)]
 
     def process(self, index: int, rgb: np.ndarray) -> None:
         self.frames = max(self.frames, index + 1)

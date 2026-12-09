@@ -289,3 +289,22 @@ def test_gap_between_reporter_segments_stays_unmasked():
 
     assert not _masked_frames(tracks)
     assert {b.frame for t in tracks for b in t.boxes} == set(range(40))
+
+
+def _text_boxes(tracks) -> set[tuple[int, int, int]]:
+    return {
+        (b.frame, b.x, b.y)
+        for t in tracks
+        if t.category == TrackCategory.TEKST and t.enabled
+        for b in t.boxes
+    }
+
+
+def test_number_wrapped_to_next_line_masked():
+    first = TextLine([_word("tel.", 0), _word("601", 20)])
+    second = TextLine([Detection(0, 30, 10, 40, 0.9, "234"), Detection(20, 30, 30, 40, 0.9, "567")])
+    f = Factories(text=[first, second])
+
+    tracks = _run(f.analyzer(), _info(), _config(Category.TEKST))
+
+    assert {(x, y) for _, x, y in _text_boxes(tracks)} == {(20, 10), (0, 30), (20, 30)}
