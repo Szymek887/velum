@@ -82,7 +82,8 @@ def tts():
                 pytest.skip(f"brak głosu {voice} i dostępu do sieci: {error}")
             loaded[voice] = PiperVoice.load(model, config_path=config)
         piper_voice = loaded[voice]
-        syn_config = SynthesisConfig(length_scale=length_scale) if length_scale else None
+        # Bez szumu synteza jest deterministyczna: testy na prawdziwych modelach nie migają.
+        syn_config = SynthesisConfig(length_scale=length_scale, noise_scale=0.0, noise_w_scale=0.0)
         chunks = [chunk.audio_float_array for chunk in piper_voice.synthesize(text, syn_config)]
         audio = np.concatenate(chunks).astype(np.float32)
         rate = piper_voice.config.sample_rate
