@@ -436,17 +436,25 @@ def test_largest_allowed_profile_with_voice_fits_body_limit():
 
 def test_mp3_job_accepts_profile_with_voice(client, db, admin):
     # T-23: MP3 wymaga profilu z próbką głosu (WF-09); tu profil z próbką założony przez API.
+    # Profile zakłada administrator, a plik i zadanie operator (administrator nie wysyła
+    # plików). Utworzenie zadania przenosi wysłany plik, więc każde zadanie ma własny plik.
     from app.api.jobs import get_enqueue
     from tests.test_jobs_api import _bytes, _create, _upload
 
     client.app.dependency_overrides[get_enqueue] = lambda: lambda job_id, attempt: None
     with_voice = client.post("/api/reporters", json=_voice_body(_wav())).json()["id"]
     without_voice = _create_plain(client)
-    mp3 = _upload(client, _bytes(fmt="mp3", video=None, audio="libmp3lame"), "audio.mp3")
+    make_user(db, login="operator", role=Role.OPERATOR)
+    assert log_in(client, "operator").status_code == 200
+    mp3 = _bytes(fmt="mp3", video=None, audio="libmp3lame")
+    first = _upload(client, mp3, "audio.mp3")
+    second = _upload(client, mp3, "audio2.mp3")
 
-    accepted = _create(client, [mp3], reporter_ids=[with_voice]).json()["results"][0]
-    rejected = _create(client, [mp3], reporter_ids=[without_voice]).json()["results"][0]
+    accepted = _create(client, [first], reporter_ids=[with_voice])
+    rejected = _create(client, [second], reporter_ids=[without_voice])
 
-    assert accepted["job_id"] is not None and accepted["error"] is None
-    assert rejected["job_id"] is None
-    assert rejected["error"] == "Profil reportera bez próbki głosu"
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["results"][0]["job_id"] is not None
+    assert accepted.json()["results"][0]["error"] is None
+    assert rejected.json()["results"][0]["job_id"] is None
+    assert rejected.json()["results"][0]["error"] == "Profil reportera bez próbki głosu"
