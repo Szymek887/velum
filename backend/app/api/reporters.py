@@ -36,7 +36,7 @@ from app.db import get_db
 from app.deps import client_ip, require_roles
 from app.models import ReporterProfile, Role, User
 from app.models.reporter import MAX_PHOTOS, MIN_PHOTOS
-from velum_engine.audio.signal import load_mono
+from velum_engine.audio.signal import AudioTooLong, load_mono
 
 router = APIRouter(prefix="/api/reporters", tags=["reporters"])
 
@@ -55,6 +55,8 @@ JSON_OVERHEAD = 64 * 1024
 MAX_VOICE_BODY_BYTES = MAX_VOICE_B64 + JSON_OVERHEAD
 # Największa treść żądania: komplet zdjęć i próbka głosu w base64.
 MAX_BODY_BYTES = MAX_PHOTOS * MAX_PHOTO_B64 + MAX_VOICE_B64 + JSON_OVERHEAD
+VOICE_TOO_BIG = "Próbka głosu jest za duża (maks. 20 MB)"
+VOICE_TOO_LONG = "Próbka głosu jest za długa (maks. 10 min)"
 NOT_FOUND = "Nie ma takiego profilu"
 TOO_LARGE = "Treść żądania jest za duża"
 
@@ -153,9 +155,13 @@ def _embed_all(embed: Embedder, photos: list[bytes]) -> np.ndarray:
     return np.stack(vectors)
 
 
+def _header_seconds(container: av.container.InputContainer) -> float | None:
+    return container.duration / av.time_base if container.duration else None
+
+
 def _decode_voice(text: str) -> np.ndarray:
     """Próbka głosu z base64 jako mono 16 kHz; wszystko w pamięci (PyAV z ``BytesIO``)."""
-    too_big = _unprocessable(f"Próbka głosu jest za duża (maks. {MAX_VOICE_BYTES // 2**20} MB)")
+    too_big = _unprocessable(VOICE_TOO_BIG)
     if len(text) > MAX_VOICE_B64:
         raise too_big
     try:
@@ -165,22 +171,24 @@ def _decode_voice(text: str) -> np.ndarray:
     if len(data) > MAX_VOICE_BYTES:
         raise too_big
     unsupported = _unprocessable("Nieobsługiwany format próbki głosu (WAV, MP3, M4A)")
-    too_long = _unprocessable(f"Próbka głosu jest za długa (maks. {MAX_VOICE_SECONDS // 60} min)")
+    too_long = _unprocessable(VOICE_TOO_LONG)
     try:
         with av.open(io.BytesIO(data)) as container:
             formats = set(container.format.name.split(","))
             if not formats & VOICE_CONTAINERS or not container.streams.audio:
                 raise unsupported
             # Czas z nagłówka pozwala odrzucić zbyt długą próbkę bez dekodowania.
-            if container.duration and container.duration / av.time_base > MAX_VOICE_SECONDS:
+            seconds = _header_seconds(container)
+            if seconds is not None and seconds > MAX_VOICE_SECONDS:
                 raise too_long
-        mono = load_mono(io.BytesIO(data))
+        # Nagłówek bywa bez czasu (albo kłamie), więc dekodowanie ma własny limit.
+        mono = load_mono(io.BytesIO(data), max_seconds=MAX_VOICE_SECONDS)
+    except AudioTooLong:
+        raise too_long from None
     except (av.error.FFmpegError, ValueError, IndexError):
         raise unsupported from None
     if len(mono) == 0:
         raise unsupported
-    if len(mono) > MAX_VOICE_SECONDS * 16_000:
-        raise too_long
     return mono
 
 

@@ -342,6 +342,18 @@ def test_voice_too_long(client, admin, monkeypatch):
     assert response.json()["detail"] == "Próbka głosu jest za długa (maks. 10 min)"
 
 
+def test_voice_too_long_without_duration_in_header(client, admin, monkeypatch):
+    import app.api.reporters as api
+
+    monkeypatch.setattr(api, "MAX_VOICE_SECONDS", 1)
+    monkeypatch.setattr(api, "_header_seconds", lambda container: None)
+
+    response = client.post("/api/reporters", json=_voice_body(_wav(3.0)))
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "Próbka głosu jest za długa (maks. 10 min)"
+
+
 def test_voice_invalid_base64(client, admin):
     body = {**_body(*PHOTOS), "voice": "to nie jest base64!"}
     response = client.post("/api/reporters", json=body)
