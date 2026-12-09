@@ -15,9 +15,11 @@ Zasada ostrożności:
   i ByteTrack założył nową ścieżkę).
 """
 
+import heapq
+import itertools
 import math
 from collections import defaultdict, deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import numpy as np
@@ -46,10 +48,12 @@ class TrackedObject:
 
 @dataclass
 class _Segment:
-    """Odcinek ścieżki jednej osoby."""
+    """Odcinek ścieżki jednej osoby; detekcje bez ``payload``, żeby nie trzymać wektorów."""
 
     observed: list[tuple[int, Detection]] = field(default_factory=list)
     frames: set[int] = field(default_factory=set)
+    # Najlepsze próbki: kopiec (pewność, kolejność, payload) o rozmiarze ``keep_samples``.
+    best: list[tuple[float, int, Any]] = field(default_factory=list)
     recent: deque = field(default_factory=lambda: deque(maxlen=RECENT_SAMPLES))
 
 
@@ -112,6 +116,7 @@ class ObjectTracker:
         self._segments: list[_Segment] = []
         self._current: dict[int, _Segment] = {}  # numer ByteTracka -> bieżący odcinek
         self._loose: list[tuple[int, Detection]] = []
+        self._seq = itertools.count()
 
     def _fits(self, segment: _Segment, payload: Any) -> bool:
         """Czy detekcja z wektorem ``payload`` może należeć do osoby z odcinka."""
@@ -123,9 +128,17 @@ class ObjectTracker:
         return max(float(np.dot(r, vector)) for r in segment.recent) >= self.same_identity
 
     def _add(self, segment: _Segment, frame: int, det: Detection) -> None:
-        segment.observed.append((frame, det))
+        segment.observed.append((frame, replace(det, payload=None)))
         segment.frames.add(frame)
-        if self.same_identity is not None and det.payload is not None:
+        if det.payload is None:
+            return
+        if self.keep_samples:
+            item = (det.score, next(self._seq), det.payload)
+            if len(segment.best) < self.keep_samples:
+                heapq.heappush(segment.best, item)
+            else:
+                heapq.heappushpop(segment.best, item)
+        if self.same_identity is not None:
             segment.recent.append(det.payload)
 
     def update(self, frame: int, detections: list[Detection]) -> None:
@@ -227,12 +240,7 @@ class ObjectTracker:
         for segment, by_frame in zip(segments, boxes, strict=True):
             if not by_frame:
                 continue
-            ranked = sorted(
-                (d for _, d in segment.observed if d.payload is not None),
-                key=lambda d: d.score,
-                reverse=True,
-            )
-            samples = [d.payload for d in ranked[: self.keep_samples]]
+            samples = [p for _, _, p in sorted(segment.best, reverse=True)]
             objects.append(
                 TrackedObject(
                     [by_frame[f] for f in sorted(by_frame)],

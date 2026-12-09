@@ -302,3 +302,25 @@ def test_distant_objects_not_bridged():
 
     covered = {f for o in objects for f in _frames(o)}
     assert covered == set(range(11)) | set(range(15, 40))
+
+
+def test_tracker_keeps_bounded_number_of_vectors():
+    # 30 min materiału to dziesiątki tysięcy wektorów twarzy na osobę; ścieżka trzyma tylko
+    # najlepsze próbki i ostatnie wektory do porównania osób, a nie wszystkie.
+    import gc
+    import weakref
+
+    t = _identity_tracker()
+    refs = []
+    for f in range(500):
+        noisy = REPORTER + 0.01 * np.float32(f % 7)
+        vector = noisy / np.linalg.norm(noisy)
+        refs.append(weakref.ref(vector))
+        t.update(f, [_face(0, score=0.5 + (f % 10) / 100, payload=vector)])
+        del vector, noisy
+    gc.collect()
+
+    alive = sum(r() is not None for r in refs)
+    assert alive <= 10 + 5 + 1  # keep_samples + ostatnie wektory + detekcja niepotwierdzona
+    (obj,) = t.finish(500)
+    assert len(obj.samples) == 10
