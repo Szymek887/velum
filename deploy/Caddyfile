@@ -4,7 +4,18 @@
 		protocols tls1.3
 	}
 
-	header Strict-Transport-Security "max-age=31536000"
+	# Nagłówki bezpieczeństwa (rozdz. 7). CSP bez 'unsafe-inline' dla skryptów: Vite
+	# buduje wyłącznie pliki .js; style inline są potrzebne do pozycji masek na nakładce.
+	# media-src 'self' blob: – podglądy przeglądu z /api; img-src data: – kod QR 2FA.
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+		Cross-Origin-Opener-Policy "same-origin"
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+		-Server
+	}
 
 	# Limit treści żądania przed backendem. Profil reportera to do 10 zdjęć po 5 MB
 	# w base64 (ok. 69,97 MB; backend też go pilnuje, po sprawdzeniu uprawnień), porcja
