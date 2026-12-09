@@ -299,6 +299,7 @@ def test_bystander_without_words_is_converted(setup, words):
     samples, edit, out = _rendered(segments)
 
     assert ("S2", 4000, 7000) in edit.converted
+    assert (4000, 7000) in edit.redacted
     middle = (_span(out, 4100, 6900), _span(samples, 4100, 6900))
     assert np.corrcoef(*middle)[0, 1] < 0.5
 

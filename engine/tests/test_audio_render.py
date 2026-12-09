@@ -37,7 +37,8 @@ def _dbfs(x: np.ndarray) -> float:
 
 
 def _segment(speaker, reporter, start, end, redacted=()):
-    words = [Word("x", s, e, redacted=True) for s, e in redacted]
+    # Segment z odczytanym słowem (bez słów osoba postronna byłaby wycięta w całości).
+    words = [Word("x", start, start + 1)] + [Word("x", s, e, redacted=True) for s, e in redacted]
     return SpeechSegment(speaker, reporter, start, end, words)
 
 
@@ -261,3 +262,20 @@ def test_long_interval_is_converted_in_chunks_with_progress():
     assert len(lengths) == 3 and max(lengths) <= 30 * 16_000 + 2
     assert all(a < b for a, b in zip(values, values[1:], strict=False)) and len(values) == 3
     assert out.shape == samples.shape
+
+
+def test_bystander_without_words_is_converted_and_cut():
+    samples = _tone(300, 4)
+    segments = [
+        SpeechSegment("S1", True, 0, 1000, []),
+        SpeechSegment("S2", False, 1000, 3000, []),
+    ]
+    edit = plan_edit(segments, AudioRedaction.CISZA, SETTINGS)
+
+    out = apply(samples, RATE, edit, InvertingConverter(), SETTINGS)
+
+    assert edit.converted == (("S2", 1000, 3000),)
+    assert edit.redacted == ((1000, 3000),)
+    assert _dbfs(out[:, _ms(1000) : _ms(3000)]) < -60
+    assert np.array_equal(out[:, : _ms(1000)], samples[:, : _ms(1000)])
+    assert np.array_equal(out[:, _ms(3000) :], samples[:, _ms(3000) :])

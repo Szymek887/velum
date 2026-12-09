@@ -92,11 +92,21 @@ def test_labels_do_not_leak_names():
     assert "Mówca 1: Jan Kowalski" in text
 
 
-def test_segments_without_words_are_skipped():
-    empty = SpeechSegment("S1", False, 0, 1000, [])
+def test_reporter_segment_without_words_is_skipped():
+    empty = SpeechSegment("S1", True, 0, 1000, [])
 
     assert to_srt([empty]) == ""
     assert to_text([empty]) == ""
+
+
+def test_bystander_segment_without_words_is_marked_redacted():
+    # Render wycina całą niezrozumiałą wypowiedź osoby postronnej, więc napisy to pokazują.
+    empty = SpeechSegment("S2", False, 1000, 9000, [])
+
+    assert to_text([empty]) == "Mówca 1: [usunięto]\n"
+    cues = CUE.findall(to_srt([empty]))
+    assert [(c[1], c[3]) for c in cues] == [("00:00:01,000", "Mówca 1: [usunięto]")]
+    assert _ms(cues[0][2]) - _ms(cues[0][1]) <= 6000
 
 
 def test_long_redaction_run_does_not_exceed_cue_limit():

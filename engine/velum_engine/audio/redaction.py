@@ -102,8 +102,16 @@ def _bounds(segment: SpeechSegment, segments: list[SpeechSegment]) -> tuple[int,
 def redacted_spans(segments: list[SpeechSegment], pad_ms: int) -> list[tuple[int, int]]:
     """Przedziały (ms) do wycięcia: słowa oznaczone ``redacted`` poszerzone o ``pad_ms`` z obu
     stron (nie w mowę innego mówcy; poza sygnał sięga to tylko przycięcie przy renderze) i
-    złączone, gdy się stykają albo nakładają."""
-    ranges = []
+    złączone, gdy się stykają albo nakładają.
+
+    Segment osoby postronnej bez słów (Whisper nic nie odczytał) jest wycinany w całości jak
+    słowo niezrozumiałe: treść jest nieznana, a może zawierać dane osobowe (zasada
+    ostrożności); głos i tak jest zmieniany. Redaktor przywróci go w M6."""
+    ranges = [
+        (s.start_ms, s.end_ms)
+        for s in segments
+        if not s.is_reporter and not s.words and s.end_ms > s.start_ms
+    ]
     for segment in segments:
         low, high = _bounds(segment, segments)
         ranges += [

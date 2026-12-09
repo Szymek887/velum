@@ -211,3 +211,17 @@ def test_word_end_extension_bridges_short_gap_but_not_long_one():
     word = Word("a", 1000, 1200, redacted=True)
     extend_word_ends([SpeechSegment("S2", False, 900, 2000, [word])], y, SETTINGS)
     assert 1290 <= word.end_ms <= 1310
+
+
+def test_bystander_segment_without_words_is_cut_whole():
+    # Whisper nie odczytał żadnego słowa: treść jest nieznana, więc cała wypowiedź osoby
+    # postronnej jest wycinana jak słowo niezrozumiałe (zasada ostrożności).
+    reporter = SpeechSegment("S1", True, 0, 1000, [])
+    bystander = SpeechSegment("S2", False, 1000, 2500, [])
+    unknown = SpeechSegment("nieznany", False, 4000, 4300, [])
+
+    assert redacted_spans([reporter, bystander, unknown], 40) == [(1000, 2500), (4000, 4300)]
+
+
+def test_reporter_segment_without_words_is_not_cut():
+    assert redacted_spans([SpeechSegment("S1", True, 0, 1000, [])], 40) == []

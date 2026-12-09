@@ -48,7 +48,12 @@ def speaker_labels(segments: list[SpeechSegment]) -> dict[str, str]:
 
 
 def _tokens(segment: SpeechSegment) -> list[_Token]:
-    """Słowa segmentu; ciąg wyciętych słów staje się jednym znacznikiem ``[usunięto]``."""
+    """Słowa segmentu; ciąg wyciętych słów staje się jednym znacznikiem ``[usunięto]``.
+
+    Segment osoby postronnej bez słów jest w renderze wycięty w całości (``redacted_spans``),
+    więc to jeden znacznik; segment reportera bez słów nie daje nic."""
+    if not segment.words and not segment.is_reporter and segment.end_ms > segment.start_ms:
+        return [_Token(REDACTED, segment.start_ms, segment.end_ms)]
     tokens: list[_Token] = []
     previous_redacted = False
     for word in segment.words:
