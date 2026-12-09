@@ -53,6 +53,7 @@ export function makeReview(patch: Partial<Review> = {}): Review {
     ],
     preview: { original: true, result_version: 0, version: 0, audio_processed: false, error: null },
     can_edit: true,
+    corrections: 0,
     ...patch,
   }
 }

@@ -203,6 +203,7 @@ export interface Review {
   segments: Segment[]
   preview: Preview
   can_edit: boolean
+  corrections: number
 }
 
 /** Ramka: `[klatka, x, y, w, h]` w pikselach oryginału. */
