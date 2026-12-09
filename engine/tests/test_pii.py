@@ -235,3 +235,14 @@ def test_birth_date_with_two_word_day_and_absorbed_words():
     words = ["urodziłem", "się", "21", "", "marca", "1991", "", "", "", "roku"]
 
     assert _types(words) == [(0, 9, PiiType.DATA_URODZENIA)]
+
+
+def test_clear_cache_empties_memory():
+    from velum_engine import pii
+
+    find_pii(["PESEL", "44051401359"], PL)
+    assert pii._candidates.cache_info().currsize > 0
+
+    pii.clear_cache()
+
+    assert pii._candidates.cache_info().currsize == 0

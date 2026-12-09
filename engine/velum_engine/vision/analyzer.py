@@ -20,7 +20,7 @@ from velum_engine.contract import (
     TrackCategory,
     TrackSource,
 )
-from velum_engine.pii import pii_words
+from velum_engine.pii import clear_cache, pii_words
 from velum_engine.vision.geometry import Detection, to_stored, upright
 from velum_engine.vision.reporters import match
 from velum_engine.vision.settings import VisionSettings
@@ -183,5 +183,8 @@ class VisionAnalyzer:
             # w którym oznaczone są wszystkie słowa).
             if category != TrackCategory.TEKST or obj.flagged
         ]
+        # Dane zadania (konfiguracja z wektorami profili, teksty z kadrów) nie zostają w pamięci.
         self._trackers = {}
+        self.config = None
+        clear_cache()
         return tracks

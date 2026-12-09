@@ -303,3 +303,8 @@ def pii_words(words: Sequence[str], language: Language) -> set[int]:
     """Indeksy słów do zamaskowania: suma wszystkich trafień, także nakładających się, bo
     słowo pominięte przy wyborze etykiet nadal może być daną osobową."""
     return {i for s in _candidates(tuple(words), language) for i in range(s.start, s.end)}
+
+
+def clear_cache() -> None:
+    """Czyści pamięć trafień: teksty z jednego zadania nie zostają w pamięci workera."""
+    _candidates.cache_clear()
