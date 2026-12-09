@@ -7,9 +7,9 @@ globalnych, okładek, napisów ani strumieni danych, bo mogą zdradzać tożsamo
 """
 
 import os
-from collections import defaultdict
+from collections import defaultdict, deque
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import BinaryIO
 
@@ -160,22 +160,19 @@ def _masked(
 
 # Udział obrazu w postępie renderu, gdy dźwięk jest przetwarzany (reszta to dźwięk).
 VIDEO_SHARE = 0.8
-_DEFAULT_AUDIO_SETTINGS = AudioSettings(models_dir=Path("."))
 
 
 @dataclass
 class _AudioJob:
-    """Dźwięk do przekodowania: zdekodowany w pamięci, z planem zmian i fabryką konwertera."""
+    """Dźwięk już zmieniony w pamięci (przed obrazem), gotowy do zakodowania."""
 
     codec: AudioCodec
     audio: audio_render.DecodedAudio
-    edit: audio_render.AudioEdit
-    voice: Callable[[], VoiceConverter] | None
-    settings: AudioSettings
-    # Początek i szerokość fragmentu skali postępu zajmowanego przez dźwięk.
-    start: float
-    share: float
     progress: Progress
+
+
+def _scaled(progress: Progress, start: float, share: float) -> Progress:
+    return lambda value: progress(min(start + share * min(max(value, 0.0), 1.0), 0.99))
 
 
 def _audio_job(
@@ -185,10 +182,14 @@ def _audio_job(
     segments: list[SpeechSegment] | None,
     audio_redaction: AudioRedaction,
     voice: Callable[[], VoiceConverter] | None,
-    settings: AudioSettings,
+    settings: AudioSettings | None,
 ) -> _AudioJob | None:
+    """Dekoduje i zmienia dźwięk przed kodowaniem obrazu, żeby błąd (np. ładowania modelu
+    głosu) nie kosztował całego renderu obrazu. Zmiany głosu zaczynają się dopiero tu."""
     if segments is None or info.audio_codec is None:
         return None
+    if settings is None:
+        raise ValueError("Przy zmienianym dźwięku wymagane są ustawienia audio (audio_settings)")
     edit = audio_render.plan_edit(segments, audio_redaction, settings)
     if edit.converted and voice is None:
         # Pominięcie zmiany głosu ujawniłoby osoby postronne.
@@ -199,24 +200,14 @@ def _audio_job(
     audio = audio_render.decode_audio(source)
     if audio is None:
         return None
-    has_video = info.video_codec != VideoCodec.BRAK
-    start, share = (VIDEO_SHARE, 1 - VIDEO_SHARE) if has_video else (0.0, 1.0)
-    return _AudioJob(info.audio_codec, audio, edit, voice, settings, start, share, progress)
-
-
-def _scaled(progress: Progress, start: float, share: float) -> Progress:
-    return lambda value: progress(min(start + share * min(max(value, 0.0), 1.0), 0.99))
-
-
-def _encode_edited(out, stream, job: _AudioJob) -> None:
-    """Nanosi zmiany na dźwięk i koduje go; zmiana głosu to pierwsze 80% fazy dźwięku."""
-    converter = job.voice() if job.edit.converted and job.voice else None
-    apply_part = _scaled(job.progress, job.start, job.share * 0.8)
+    converter = voice() if edit.converted and voice else None
+    # Bez obrazu (MP3) zmiana głosu to pierwsze 80% postępu; z obrazem postęp obrazu jeszcze
+    # nie ruszył, więc zgłaszamy tylko 0 (znak życia bez cofania postępu).
+    share = 0.0 if info.video_codec != VideoCodec.BRAK else VIDEO_SHARE
     samples = audio_render.apply(
-        job.audio.samples, job.audio.rate, job.edit, converter, job.settings, apply_part
+        audio.samples, audio.rate, edit, converter, settings, _scaled(progress, 0.0, share)
     )
-    encode_part = _scaled(job.progress, job.start + job.share * 0.8, job.share * 0.2)
-    audio_render.encode_audio(out, stream, samples, job.audio.lead, encode_part)
+    return _AudioJob(info.audio_codec, replace(audio, samples=samples), progress)
 
 
 def render(
@@ -231,20 +222,21 @@ def render(
     segments: list[SpeechSegment] | None = None,
     audio_redaction: AudioRedaction = AudioRedaction.BIP,
     voice: Callable[[], VoiceConverter] | None = None,
-    audio_settings: AudioSettings = _DEFAULT_AUDIO_SETTINGS,
+    audio_settings: AudioSettings | None = None,
 ) -> None:
     """Zapisuje wynik do ``dst`` atomowo (przez plik ``.part``).
 
     ``segments is None`` (kategoria Głos wyłączona): dźwięk jest kopiowany pakietami. Inaczej
     dźwięk jest dekodowany do pamięci, zmieniany (bip lub cisza na wyciętych słowach, zmiana
-    głosu osób postronnych przez ``voice``) i kodowany w kodeku i parametrach wejścia."""
+    głosu osób postronnych przez ``voice``) i kodowany w kodeku i parametrach wejścia.
+    Wtedy ``audio_settings`` jest wymagane (ustawienia ma podać wywołujący, nie ma domyślnych)."""
     part = dst.with_suffix(dst.suffix + ".part")
     dst.parent.mkdir(parents=True, exist_ok=True)
     try:
         source.seek(0)
         job = _audio_job(source, info, progress, segments, audio_redaction, voice, audio_settings)
         source.seek(0)
-        video_progress = _scaled(progress, 0.0, VIDEO_SHARE if job and job.start else 1.0)
+        video_progress = _scaled(progress, 0.0, VIDEO_SHARE if job else 1.0)
         report = _reporter(info, video_progress)
         with av.open(source) as inp, av.open(str(part), "w", format=_MUXERS[info.container]) as out:
             _render(inp, out, info, tracks, style, preset, report, job)
@@ -258,6 +250,12 @@ def render(
 
 
 _COLOUR_PROPERTIES = ("color_primaries", "color_trc", "colorspace", "color_range")
+
+
+def _mux_audio_until(out, pending: deque, seconds: float | None) -> None:
+    """Zapisuje zakodowane pakiety dźwięku, które zaczynają się nie później niż ``seconds``."""
+    while seconds is not None and pending and pending[0].pts * pending[0].time_base <= seconds:
+        out.mux(pending.popleft())
 
 
 def _render(inp, out, info, tracks, style, preset, report, job: _AudioJob | None = None) -> None:
@@ -291,8 +289,13 @@ def _render(inp, out, info, tracks, style, preset, report, job: _AudioJob | None
 
     by_frame = _boxes_by_frame(tracks)
     index = 0
-    # Przy zmienianym dźwięku pakiety dźwięku nie są kopiowane; kodowany jest po obrazie,
-    # a muxer sam przeplata pakiety według czasu.
+    # Przy zmienianym dźwięku pakiety wejścia nie są kopiowane: zakodowane pakiety nowego
+    # dźwięku (małe) są mieszane z obrazem według czasu.
+    pending = (
+        deque(audio_render.encode_audio(out_audio, job.audio.samples, job.audio.lead))
+        if job
+        else deque()
+    )
     selected = [s for s in (in_video, None if job else in_audio) if s is not None]
     for packet in inp.demux(selected) if selected else ():
         if packet.stream is in_audio:
@@ -309,9 +312,13 @@ def _render(inp, out, info, tracks, style, preset, report, job: _AudioJob | None
             new.pts, new.time_base = frame.pts, frame.time_base
             new.pict_type = av.video.frame.PictureType.NONE
             out.mux(out_video.encode(new))
+            _mux_audio_until(out, pending, frame.time)
             index += 1
             report(index)
     if out_video is not None:
         out.mux(out_video.encode())
     if job is not None:
-        _encode_edited(out, out_audio, job)
+        total = len(pending) or 1
+        while pending:
+            out.mux(pending.popleft())
+            job.progress(VIDEO_SHARE + (1 - VIDEO_SHARE) * (1 - len(pending) / total) * 0.99)

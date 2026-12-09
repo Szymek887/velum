@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 from velum_engine.analyzers import NullAudioAnalyzer, NullVideoAnalyzer
+from velum_engine.audio.settings import AudioSettings
 from velum_engine.contract import (
     NO_VISUAL,
     AudioRedaction,
@@ -24,6 +25,8 @@ from velum_engine.contract import (
 from velum_engine.media import probe
 from velum_engine.pipeline import analyze, render
 from velum_engine.testing import make_media
+
+SETTINGS = AudioSettings(models_dir=Path("."))
 
 
 def _media(**kwargs) -> io.BytesIO:
@@ -324,6 +327,7 @@ def _render_audio(src, tmp_path, segments, *, style=AudioRedaction.BIP, voice=la
         segments=segments,
         audio_redaction=style,
         voice=voice,
+        audio_settings=SETTINGS,
     )
     return dst, values
 
@@ -479,3 +483,53 @@ def test_nothing_to_change_copies_audio_packets(tmp_path):
     src.seek(0)
     dst, _ = _render_audio(src, tmp_path, _segments(("S1", True, 0, 1000, [])), voice=None)
     assert packets(str(dst)) == expected
+
+
+def test_audio_settings_are_required_when_segments_given(tmp_path):
+    src = _media()
+    with pytest.raises(ValueError, match="audio_settings"):
+        render(
+            src,
+            probe(src),
+            [],
+            MaskStyle.WYPELNIENIE,
+            tmp_path / "wynik.mp4",
+            preset="ultrafast",
+            progress=lambda _: None,
+            segments=_segments(("S2", False, 0, 500, [])),
+            voice=lambda: _Invert(),
+        )
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_voice_factory_failure_happens_before_video_is_encoded(tmp_path):
+    def factory():
+        raise OSError("nie wczytano modelu")
+
+    src = _media(frames=50)
+    values: list[float] = []
+    with pytest.raises(OSError, match="modelu"):
+        render(
+            src,
+            probe(src),
+            [],
+            MaskStyle.WYPELNIENIE,
+            tmp_path / "wynik.mp4",
+            preset="ultrafast",
+            progress=values.append,
+            segments=_segments(("S2", False, 0, 500, [])),
+            voice=factory,
+            audio_settings=SETTINGS,
+        )
+    assert all(v == 0.0 for v in values)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_edited_audio_is_interleaved_with_video(tmp_path):
+    src = _media(tone_hz=300, frames=250)
+    dst, _ = _render_audio(src, tmp_path, _segments(("S2", False, 0, 500, [(100, 200)])))
+    with av.open(str(dst)) as c:
+        order = [p.stream.type for p in c.demux() if p.size]
+    last_video = max(i for i, kind in enumerate(order) if kind == "video")
+    audio_before_last_video = sum(1 for kind in order[:last_video] if kind == "audio")
+    assert audio_before_last_video > 0.8 * order.count("audio")
