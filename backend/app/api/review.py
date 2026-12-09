@@ -1,0 +1,207 @@
+"""Widok przeglądu (WF-24) i korekty redaktora (WF-25).
+
+Odczyt: Redaktor (wszystkie zadania) i Operator (tylko własne). Administrator i IOD nie
+widzą materiałów, bo przegląd zawiera dane osobowe. Otwarcie przeglądu trafia do dziennika
+audytu raz na sesję, a nie przy każdym zapytaniu odtwarzacza.
+"""
+
+import uuid
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
+
+from app import analysis_store, audit, review
+from app.api.jobs import JobOut, Viewer, job_out, visible_job
+from app.audit import Action
+from app.db import get_db
+from app.deps import client_ip, current_session, get_session_store
+from app.models import Job, JobStatus, Role, User
+from app.sessions import SessionData, SessionStore
+from app.vault.service import get_vault
+
+router = APIRouter(prefix="/api/jobs", tags=["review"])
+
+DbSession = Annotated[Session, Depends(get_db)]
+Store = Annotated[SessionStore, Depends(get_session_store)]
+Auth = Annotated[tuple[str, SessionData], Depends(current_session)]
+
+
+class TrackOut(BaseModel):
+    id: int
+    category: str
+    label: int
+    source: str
+    enabled: bool
+    is_reporter: bool
+    needs_review: bool
+    confidence: float
+    first_frame: int | None
+    last_frame: int | None
+    tracking: str | None
+
+
+class WordOut(BaseModel):
+    index: int
+    text: str
+    start_ms: int
+    end_ms: int
+    is_pii: bool
+    pii_type: str | None
+    redacted: bool
+    edited: bool
+
+
+class SegmentOut(BaseModel):
+    id: int
+    speaker: str
+    is_reporter: bool
+    start_ms: int
+    end_ms: int
+    words: list[WordOut]
+
+
+class MediaOut(BaseModel):
+    container: str
+    video_codec: str
+    fps: list[int] | None
+    frame_count: int | None
+    width: int | None
+    height: int | None
+    rotation: int
+    duration_ms: int
+
+
+class PreviewOut(BaseModel):
+    original: bool
+    result_version: int | None
+    version: int
+    audio_processed: bool
+    error: str | None
+
+
+class ReviewOut(BaseModel):
+    job: JobOut
+    media: MediaOut
+    tracks: list[TrackOut]
+    segments: list[SegmentOut]
+    preview: PreviewOut
+    can_edit: bool
+
+
+class BoxesOut(BaseModel):
+    # Klucz: identyfikator ścieżki; wartość: ramki ``[klatka, x, y, w, h]``.
+    tracks: dict[int, list[list[int]]]
+
+
+def can_edit(user: User, job: Job) -> bool:
+    return user.role == Role.REDAKTOR and job.status == JobStatus.DO_PRZEGLADU
+
+
+def readable_job(db: Session, job_id: uuid.UUID, user: User) -> Job:
+    job = visible_job(db, job_id, user)
+    try:
+        review.ensure_readable(db, job)
+    except review.ReviewUnavailable as error:
+        code = status.HTTP_410_GONE if error.gone else status.HTTP_409_CONFLICT
+        raise HTTPException(code, str(error)) from None
+    return job
+
+
+def track_out(summary: review.TrackSummary) -> TrackOut:
+    row = summary.row
+    return TrackOut(
+        id=row.id,
+        category=row.category.value,
+        label=summary.label,
+        source=row.source.value,
+        enabled=row.enabled,
+        is_reporter=row.is_reporter,
+        needs_review=row.needs_review,
+        confidence=row.confidence,
+        first_frame=row.first_frame,
+        last_frame=row.last_frame,
+        tracking=row.tracking.value if row.tracking else None,
+    )
+
+
+def preview_out(job: Job) -> PreviewOut:
+    return PreviewOut(
+        original=job.preview_original,
+        result_version=job.preview_result_version,
+        version=job.preview_version,
+        audio_processed=review.PREVIEW_AUDIO_PROCESSED,
+        error=job.preview_error,
+    )
+
+
+@router.get("/{job_id}/review")
+def read_review(
+    job_id: uuid.UUID, request: Request, user: Viewer, auth: Auth, db: DbSession, store: Store
+) -> ReviewOut:
+    job = readable_job(db, job_id, user)
+    vault = get_vault(db)
+    info = review.media(job)
+    tracks = [track_out(t) for t in review.tracks(db, vault, job.id)]
+    segments = [
+        SegmentOut(
+            id=row.id,
+            speaker=row.speaker,
+            is_reporter=row.is_reporter,
+            start_ms=row.start_ms,
+            end_ms=row.end_ms,
+            words=[
+                WordOut(index=i, **word.__dict__)
+                for i, word in enumerate(analysis_store.segment_words(vault, row))
+            ],
+        )
+        for row in review.segments(db, job.id)
+    ]
+    token, _session = auth
+    if store.first_time(token, f"review:{job.id}"):
+        audit.record(
+            db,
+            Action.JOB_REVIEW_OPENED,
+            user_id=user.id,
+            ip=client_ip(request),
+            object_type="job",
+            object_id=job.id,
+        )
+    db.commit()
+    return ReviewOut(
+        job=job_out(db, job),
+        media=MediaOut(
+            container=info.container.value,
+            video_codec=info.video_codec.value,
+            fps=[info.fps.numerator, info.fps.denominator] if info.fps else None,
+            frame_count=info.frame_count,
+            width=info.width,
+            height=info.height,
+            rotation=info.rotation,
+            duration_ms=round(info.duration_s * 1000),
+        ),
+        tracks=tracks,
+        segments=segments,
+        preview=preview_out(job),
+        can_edit=can_edit(user, job),
+    )
+
+
+@router.get("/{job_id}/boxes")
+def read_boxes(
+    job_id: uuid.UUID,
+    user: Viewer,
+    db: DbSession,
+    from_frame: Annotated[int, Query(ge=0)],
+    to_frame: Annotated[int, Query(ge=0)],
+) -> BoxesOut:
+    job = readable_job(db, job_id, user)
+    try:
+        found = review.boxes_in_window(db, get_vault(db), job.id, from_frame, to_frame)
+    except ValueError as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from None
+    db.commit()
+    return BoxesOut(
+        tracks={tid: [[b.frame, b.x, b.y, b.w, b.h] for b in boxes] for tid, boxes in found.items()}
+    )
