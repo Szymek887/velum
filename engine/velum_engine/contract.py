@@ -168,6 +168,8 @@ class Word:
     is_pii: bool = False
     pii_type: str | None = None
     redacted: bool = False
+    # Pewność rozpoznania słowa (0-1); nie trafia do API przeglądu, służy regule „niezrozumiałe”.
+    probability: float | None = None
 
 
 @dataclass
@@ -177,6 +179,8 @@ class SpeechSegment:
     start_ms: int
     end_ms: int
     words: list[Word] = field(default_factory=list)
+    # Język rozpoznany w segmencie (``pl`` albo ``en``) po analizie mowy.
+    language: Language | None = None
 
 
 @dataclass

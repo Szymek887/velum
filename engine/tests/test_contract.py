@@ -12,9 +12,11 @@ from velum_engine.contract import (
     Language,
     MaskStyle,
     MediaInfo,
+    SpeechSegment,
     TrackCategory,
     TrackSource,
     VideoCodec,
+    Word,
 )
 
 
@@ -87,3 +89,11 @@ def test_null_analyzers_return_nothing():
 
 def test_job_config_reporters_default_empty():
     assert _config().reporters == ()
+
+
+def test_speech_segment_language_default_none():
+    assert SpeechSegment("s", False, 0, 10).language is None
+
+
+def test_word_probability_default_none():
+    assert Word("ala", 0, 10).probability is None
