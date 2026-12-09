@@ -42,6 +42,7 @@ def test_audit_log_is_newest_first_and_paginated(client, db):
     assert set(page["items"][0]) == {
         "id",
         "user_id",
+        "user_login",
         "action",
         "object_type",
         "object_id",
@@ -77,3 +78,51 @@ def test_limit_above_200_is_rejected(client, db):
     log_in(client, "admin")
 
     assert client.get("/api/audit", params={"limit": 201}).status_code == 422
+
+
+def test_audit_entries_include_login(client, db):
+    admin = make_user(db, login="admin", role=Role.ADMIN)
+    _seed(db, 1)
+    log_in(client, "admin")
+
+    items = client.get("/api/audit").json()["items"]
+
+    assert items[0]["user_id"] == admin.id and items[0]["user_login"] == "admin"
+    assert items[1]["user_id"] is None and items[1]["user_login"] is None
+
+
+def test_audit_filters_by_action_prefix(client, db):
+    make_user(db, login="admin", role=Role.ADMIN)
+    _seed(db, 2)
+    log_in(client, "admin")
+
+    page = client.get("/api/audit", params={"action": "user."}).json()
+
+    assert page["total"] == 2
+    assert {i["action"] for i in page["items"]} == {"user.updated"}
+
+
+def test_audit_filters_by_date(client, db):
+    from datetime import UTC, datetime
+
+    from app.models import AuditLog
+
+    make_user(db, login="admin", role=Role.ADMIN)
+    for day in (1, 2, 3):
+        db.add(
+            AuditLog(
+                action="user.updated",
+                details={},
+                object_id=str(day),
+                created_at=datetime(2026, 11, day, 12, tzinfo=UTC),
+            )
+        )
+    db.commit()
+    log_in(client, "admin")
+
+    page = client.get(
+        "/api/audit",
+        params={"from": "2026-11-02T00:00:00Z", "to": "2026-11-03T00:00:00Z"},
+    ).json()
+
+    assert [i["object_id"] for i in page["items"]] == ["2"]
