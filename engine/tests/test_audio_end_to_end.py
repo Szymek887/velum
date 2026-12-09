@@ -3,6 +3,7 @@ kNN-VC). Mowę syntetyzuje Piper, a materiał (MP3/MP4) powstaje z klipów z prz
 znamy przedziały każdej wypowiedzi."""
 
 import io
+import re
 import time
 from fractions import Fraction
 from pathlib import Path
@@ -317,6 +318,34 @@ def _covered(span: tuple[int, int], cuts: list[tuple[int, int]]) -> float:
     return total / (span[1] - span[0])
 
 
+def _active(mono: np.ndarray, span: tuple[int, int], floor_db: float = -30) -> tuple[int, int]:
+    """Część przedziału ``span`` (ms) z energią mowy: bez ciszy na brzegach klipu Pipera.
+    Ramki 10 ms powyżej ``floor_db`` względem szczytu przedziału."""
+    frame = SAMPLE_RATE // 100
+    clip = mono[span[0] * SAMPLE_RATE // 1000 : span[1] * SAMPLE_RATE // 1000]
+    count = len(clip) // frame
+    rms = np.sqrt((clip[: count * frame].reshape(count, frame) ** 2).mean(axis=1)) + 1e-9
+    loud = np.flatnonzero(20 * np.log10(rms / rms.max()) > floor_db)
+    return span[0] + int(loud[0]) * 10, span[0] + (int(loud[-1]) + 1) * 10
+
+
+def _assert_entity(result, mono, span, types: set[str], label: str, minimum: float = 0.9) -> None:
+    """Słowa mowy w aktywnej części ``span`` mają typ danych osobowych ``types``, a ich wycięcie
+    pokrywa co najmniej ``minimum`` tej części."""
+    start, end = _active(mono, span)
+    words = [
+        w for s in result.segments for w in s.words if start <= (w.start_ms + w.end_ms) / 2 <= end
+    ]
+    spoken = [(w.text, w.pii_type, w.start_ms, w.end_ms) for w in words]
+    print(f"{label}: słowa {spoken}, aktywne {(start, end)}")  # noqa: T201
+    print(f"{label}: cięcia {_redacted(result)}")  # noqa: T201
+    assert words, label
+    assert {w.pii_type for w in words} <= types and all(w.redacted for w in words), label
+    covered = _covered((start, end), _redacted(result))
+    print(f"{label}: pokrycie aktywnej mowy {covered:.2f}")  # noqa: T201
+    assert covered >= minimum, label
+
+
 def _assert_beeped(out: np.ndarray, cuts: list[tuple[int, int]]) -> None:
     """W każdym wyciętym przedziale (poza krawędziami) dominuje bip 1 kHz."""
     assert cuts
@@ -337,8 +366,9 @@ def test_t10_spoken_pii_cut(tts, small_settings, converter, tmp_path):
         ("intro", tts("Dzień dobry, nazywam się", GUEST)),
         ("name", tts("Jan Kowalski", GUEST, length_scale=SLOW)),
         ("intro", tts("a mój adres to", GUEST)),
-        # „15 w Krakowie” w jednym klipie: Whisper nie stawia kropki zaraz po numerze domu.
-        ("address", tts("ulica Mickiewicza 15 w Krakowie", GUEST, length_scale=SLOW)),
+        # Dane osobowe to sama ulica z numerem; miasto to osobny klip.
+        ("address", tts("ulica Mickiewicza 15", GUEST, length_scale=SLOW)),
+        ("city", tts("w Krakowie", GUEST)),
         ("intro", tts("a mój numer telefonu to", GUEST)),
         (
             "phone",
@@ -349,10 +379,6 @@ def test_t10_spoken_pii_cut(tts, small_settings, converter, tmp_path):
         ),
     ]
     mono, spans = _compose(clips, gap_s=0.15)
-    # Dane osobowe to sama ulica z numerem (nie miasto): jej długość z osobnej syntezy.
-    street = len(tts("ulica Mickiewicza 15", GUEST, length_scale=SLOW)) * 1000 // SAMPLE_RATE
-    start = spans["address"][0][0]
-    spans["address"] = [(start, start + street)]
     src = _mux(mono, "mp3")
 
     result, dst = _run("t10", src, _config(Category.GLOS), tmp_path, speech, settings, converter)
@@ -360,18 +386,16 @@ def test_t10_spoken_pii_cut(tts, small_settings, converter, tmp_path):
     original = _text(whisper, mono, "pl")
     print("T-10 transkrypcja oryginału:", original)  # noqa: T201
     assert "kowalski" in original  # Whisper rozumie nazwisko, więc test nie jest pusty
-    cuts = _redacted(result)
-    for label in ("name", "address", "phone"):
-        covered = _covered(spans[label][0], cuts)
-        print(f"T-10 {label}: pokrycie wycięciem {covered:.2f}")  # noqa: T201
-        assert covered >= 0.6, label
+    _assert_entity(result, mono, spans["name"][0], {"imie_nazwisko"}, "T-10 imię i nazwisko")
+    _assert_entity(result, mono, spans["address"][0], {"adres"}, "T-10 adres")
+    _assert_entity(result, mono, spans["phone"][0], {"telefon"}, "T-10 telefon")
     out = _mono(dst)
-    _assert_beeped(out, cuts)
+    _assert_beeped(out, _redacted(result))
     transcript = _text(whisper, out, "pl")
     print("T-10 transkrypcja wyniku:", transcript)  # noqa: T201
-    assert "kowalski" not in transcript
-    assert "12" not in transcript
-    assert "dlugi" not in transcript.replace("ł", "l").replace("ó", "o")
+    for secret in ("jan", "kowalski", "mickiewicz", "345", "678"):
+        assert secret not in transcript, secret
+    assert not re.search(r"\d{9}", transcript.replace(" ", ""))
 
 
 def test_language_switch_auto(tts, small_settings, converter, tmp_path):
@@ -388,34 +412,24 @@ def test_language_switch_auto(tts, small_settings, converter, tmp_path):
             "question",
             tts("Czy może pan podać swój adres e-mail do kontaktu w tej sprawie?", REPORTER),
         ),
-        (
-            "answer",
-            np.concatenate([tts("Sure, of course, my email address is", GUEST_EN), email]),
-        ),
+        ("answer", tts("Sure, of course, my email address is", GUEST_EN)),
+        ("email", email),
         ("thanks", tts("And thank you very much for asking me about it today.", GUEST_EN)),
     ]
     mono, spans = _compose(clips)
-    # Adres to końcówka odpowiedzi: jej długość z osobnej syntezy.
-    end = spans["answer"][0][1]
-    spans["email"] = [(end - len(email) * 1000 // SAMPLE_RATE, end)]
     src = _mux(mono, "mp3")
     config = _config(Category.GLOS, language=Language.AUTO)
 
     result, dst = _run("language", src, config, tmp_path, speech, settings, converter)
 
     languages = {s.language for s in result.segments}
-    print("spans", spans)  # noqa: T201
-    for s in result.segments:  # noqa: T201
-        print("seg", s.speaker, s.language, s.start_ms, s.end_ms, " ".join(w.text for w in s.words))  # noqa: T201
     assert languages == {Language.PL, Language.EN}
     question, *_ = (s for s in result.segments if s.start_ms < spans["question"][0][1])
     assert question.language == Language.PL
     english = [s for s in result.segments if s.language == Language.EN]
     assert english and all(s.start_ms >= spans["answer"][0][0] - 500 for s in english)
     assert not any(s.is_reporter for s in result.segments)
-    covered = _covered(spans["email"][0], _redacted(result))
-    print(f"adres e-mail: pokrycie wycięciem {covered:.2f}")  # noqa: T201
-    assert covered >= 0.6
+    _assert_entity(result, mono, spans["email"][0], {"email"}, "adres e-mail")
     out = _mono(dst)
     _assert_beeped(out, _redacted(result))
     assert "example" not in _text(whisper, out, "en")
@@ -527,4 +541,4 @@ def test_t04_voice_only(tts, speech, embedder, converter, settings, guest_face, 
         print(f"T-04 {span}: podobieństwo do oryginału {similarity:.2f}")  # noqa: T201
         assert similarity < settings.voice_accept, span
     with av.open(str(dst)) as container:
-        assert [s.type for s in container.streams] == ["video", "audio"] or container.streams.video
+        assert sorted(s.type for s in container.streams) == ["audio", "video"]
