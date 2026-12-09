@@ -458,3 +458,18 @@ def test_mp3_job_accepts_profile_with_voice(client, db, admin):
     assert accepted.json()["results"][0]["error"] is None
     assert rejected.json()["results"][0]["job_id"] is None
     assert rejected.json()["results"][0]["error"] == "Profil reportera bez próbki głosu"
+
+
+def test_photo_only_profile_does_not_load_voice_model(client, db, admin, monkeypatch):
+    import app.api.reporters as api
+
+    def fail():
+        raise AssertionError("model głosu nie jest potrzebny bez próbki")
+
+    client.app.dependency_overrides.pop(get_voice_embedder)
+    monkeypatch.setattr(api, "_voice_embedder", fail)
+
+    response = client.post("/api/reporters", json=_body(*PHOTOS))
+
+    assert response.status_code == 201, response.text
+    assert response.json()["has_voice"] is False

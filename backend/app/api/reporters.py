@@ -84,8 +84,14 @@ def _voice_embedder() -> VoiceEmbedder:
 
 
 def get_voice_embedder() -> VoiceEmbedder:
-    """Model głosu (ECAPA, ok. 80 MB) ładowany przy pierwszej próbce, nie przy starcie API."""
-    return _voice_embedder()
+    """Model głosu (ECAPA, ok. 80 MB, PyTorch) ładowany przy pierwszej próbce, a nie przy
+    starcie API ani przy rozwiązywaniu zależności: profil bez próbki go nie potrzebuje, a bez
+    plików modelu nie może przez niego kończyć się błędem 500."""
+
+    def embed(mono: np.ndarray) -> tuple[np.ndarray, float]:
+        return _voice_embedder()(mono)
+
+    return embed
 
 
 class ReporterCreate(BaseModel):
