@@ -59,6 +59,8 @@ function describe(boxes: FrameBox[], tracks: Map<number, Track>) {
 export function Player({ jobId, review, mode, onModeChange, clock, position, onPosition, boxes, tracks, selected, children, ref }: PlayerProps) {
   const video = useRef<HTMLVideoElement>(null)
   const [playing, setPlaying] = useState(false)
+  // Plik, którego przeglądarka nie zdekodowała (np. brak kodeka H.264).
+  const [failedSrc, setFailedSrc] = useState<string | null>(null)
   // Ostatnia pozycja i stan odtwarzania: przenoszone na nowy plik przy przełączeniu widoku.
   const last = useRef({ ms: 0, playing: false })
   const restoring = useRef(false)
@@ -190,11 +192,16 @@ export function Player({ jobId, review, mode, onModeChange, clock, position, onP
       <div className="player-stage">
         {src ? (
           <>
-            <video key={src} ref={video} src={src} className="player-video" preload="auto" playsInline />
+            <video key={src} ref={video} src={src} className="player-video" preload="auto" playsInline onError={() => setFailedSrc(src)} />
             {hasVideo(review) && (
               <MaskOverlay media={review.media} boxes={boxes} tracks={tracks} mode={overlay} selected={selected} />
             )}
             {!hasVideo(review) && <p className="player-audio">Nagranie bez obrazu</p>}
+            {failedSrc === src && (
+              <p className="player-wait" role="alert">
+                Przeglądarka nie odtworzyła podglądu. Odśwież stronę albo użyj Chrome, Edge lub Firefoksa.
+              </p>
+            )}
             {children}
           </>
         ) : (

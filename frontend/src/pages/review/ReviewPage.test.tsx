@@ -137,6 +137,18 @@ describe('ReviewPage: player and timeline', () => {
     expect(video().currentTime).toBeCloseTo(3.001, 3)
   })
 
+  it('explains when the browser cannot play the preview', async () => {
+    reviewApi()
+    renderReview()
+    await screen.findByRole('group', { name: 'Odtwarzacz' })
+
+    act(() => {
+      video().dispatchEvent(new Event('error'))
+    })
+
+    expect(screen.getByText('Przeglądarka nie odtworzyła podglądu. Odśwież stronę albo użyj Chrome, Edge lub Firefoksa.')).toBeInTheDocument()
+  })
+
   it('explains when the review data is gone', async () => {
     const { server } = await import('../../test/server')
     const { http, HttpResponse } = await import('msw')
