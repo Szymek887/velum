@@ -71,7 +71,7 @@ Modele twarzy i tablic są pobierane przy budowie obrazu do `/opt/velum/models` 
 uv run python -m velum_engine.models fetch .models
 ```
 
-Ustawienia analizy (zmienne środowiskowe backendu i workera):
+Ustawienia analizy (zmienne w `.env`, przekazywane do backendu i workera):
 
 - `VELUM_DEVICE` (domyślnie `cpu`): `cuda` włącza GPU, o ile onnxruntime je oferuje; w przeciwnym razie analiza idzie na CPU, a w dzienniku pojawia się ostrzeżenie;
 - `VELUM_VISION_STRIDE` (domyślnie 1): analiza co N-tej klatki, a maski w klatkach pomiędzy są interpolowane. Większa wartość przyspiesza analizę na CPU kosztem dokładności przy szybkim ruchu;
@@ -79,13 +79,23 @@ Ustawienia analizy (zmienne środowiskowe backendu i workera):
 
 ### Profile reporterów
 
-Administrator zakłada profil z 3–10 zdjęć twarzy (JPEG lub PNG, do 5 MB każde, na każdym dokładnie jedna twarz). Zdjęcia nie są zapisywane: system przechowuje tylko zaszyfrowany wektor cech twarzy. Profil zakłada się przez `POST /api/reporters` w zalogowanej sesji administratora:
+Administrator zakłada profil z 3–10 zdjęć twarzy (JPEG lub PNG, do 5 MB każde, na każdym dokładnie jedna twarz). Zdjęcia nie są zapisywane: system przechowuje tylko zaszyfrowany wektor cech twarzy. Profil zakłada się przez `POST /api/reporters` w zalogowanej sesji administratora. Zdjęcia w base64 są za duże, żeby podać je w wierszu poleceń, więc treść żądania trafia najpierw do pliku (polecenia działają w `sh`, `bash` i `zsh`, na Linuksie i macOS):
 
 ```bash
+{
+  printf '{"name": "Jan Kowalski", "photos": ['
+  sep=
+  for f in a.jpg b.jpg c.jpg; do
+    printf '%s"' "$sep"; base64 < "$f" | tr -d '\n'; printf '"'; sep=,
+  done
+  printf ']}'
+} > body.json
 curl -k -b cookies.txt -H "Origin: https://localhost" -H "Content-Type: application/json" \
-  -d "{\"name\": \"Jan Kowalski\", \"photos\": [\"$(base64 -w0 a.jpg)\", \"$(base64 -w0 b.jpg)\", \"$(base64 -w0 c.jpg)\"]}" \
-  https://localhost/api/reporters
+  --data-binary @body.json https://localhost/api/reporters
+rm body.json
 ```
+
+Treść żądania może mieć najwyżej ok. 70 MB (10 zdjęć po 5 MB). Backend wczytuje ją dopiero po sprawdzeniu sesji i roli administratora.
 
 Lista profili to `GET /api/reporters`, a usunięcie `DELETE /api/reporters/{id}`. Identyfikatory profili podaje się przy tworzeniu zadania w polu `reporter_ids`; twarz reportera nie jest wtedy maskowana. Plik MP3 można powiązać tylko z profilem, który ma próbkę głosu.
 
