@@ -42,6 +42,19 @@ def _nearest(types: dict[int, str], index: int) -> str:
     return types[min(types, key=lambda i: abs(i - index))] if types else "dane_osobowe"
 
 
+# ``pii_type`` słowa niezrozumiałego (poniżej progu pewności rozpoznania), nie ``PiiType``.
+UNSURE = "niezrozumiale"
+
+
+def _unsure(word: Word, segment: SpeechSegment, settings: AudioSettings) -> bool:
+    """Słowo osoby postronnej rozpoznane z małą pewnością: może zawierać daną osobową."""
+    return (
+        not segment.is_reporter
+        and word.probability is not None
+        and word.probability < settings.asr_unsure
+    )
+
+
 def _mark(word: Word, pii_type: str) -> None:
     word.is_pii = True
     word.pii_type = pii_type
@@ -63,6 +76,8 @@ def mark_pii(segments: list[SpeechSegment], settings: AudioSettings) -> None:
             if kind is None and not normalized[i] and previous is not None:
                 kind = previous
             previous = kind
+            if kind is None and _unsure(word, turn[0], settings):
+                kind = UNSURE
             if kind is not None:
                 _mark(word, kind)
 

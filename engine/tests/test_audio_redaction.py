@@ -88,3 +88,33 @@ def test_redacted_spans_padded_and_merged():
     )
 
     assert redacted_spans([segment], 40) == [(960, 1440)]
+
+
+def test_unsure_words_bystander_only():
+    bystander = _segment("to jest chyba tak", speaker="S2", probs=[0.9, 0.1, 0.9, 0.9])
+    reporter = _segment(
+        "to jest chyba tak", speaker="S1", reporter=True, probs=[0.9, 0.1, 0.9, 0.9]
+    )
+
+    mark_pii([bystander, reporter], SETTINGS)
+
+    assert _redacted(bystander) == ["jest"]
+    assert bystander.words[1].pii_type == "niezrozumiale"
+    assert bystander.words[1].is_pii
+    assert _redacted(reporter) == []
+
+
+def test_unsure_word_keeps_personal_data_type():
+    segment = _segment("telefon 604 123 456", speaker="S2", probs=[0.9, 0.1, 0.9, 0.9])
+
+    mark_pii([segment], SETTINGS)
+
+    assert segment.words[1].pii_type == "telefon"
+
+
+def test_unsure_threshold_is_exclusive_and_missing_probability_is_sure():
+    segment = _segment("a b c", speaker="S2", probs=[0.30, 0.29, None])
+
+    mark_pii([segment], SETTINGS)
+
+    assert _redacted(segment) == ["b"]
