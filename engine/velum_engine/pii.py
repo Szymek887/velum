@@ -42,6 +42,8 @@ _EMAIL_JOINT = ("@", ".")
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
 _ID_CARD = re.compile(r"[A-Z]{3}\d{6}")
 _PASSPORT = re.compile(r"[A-Z]{2}\d{7}")
+# Etykieta sklejona przez OCR z numerem albo nazwą ulicy: „PESEL:…”, „tel.…”, „ul.Długa”.
+_LABEL = re.compile(r"([^\W\d_]{2,})[:.](?=\S)")
 _POSTAL = re.compile(r"\d{2}-\d{3}")
 _DATE = re.compile(r"\d{1,2}[.\-/]\d{1,2}[.\-/]\d{4}")
 _HOUSE = re.compile(r"\d+[a-zA-Z]?(/\d+[a-zA-Z]?)?")
@@ -108,13 +110,16 @@ def _joined(words: Sequence[str]) -> list[Span]:
     spans = []
     for start in range(len(words)):
         email = True  # czy wszystkie granice w oknie leżą przy „@” albo kropce
+        # Numer liczony bez etykiety sklejonej z pierwszym słowem okna.
+        label = _LABEL.match(clean[start])
+        first = clean[start][label.end() :] if label else clean[start]
         for end in range(start + 1, min(len(words), start + MAX_PARTS) + 1):
             raw = "".join(clean[start:end])
             if end - start > 1:
                 email = email and _joint(clean[end - 2], clean[end - 1])
             if email and _EMAIL.fullmatch(raw):
                 spans.append(Span(start, end, PiiType.EMAIL))
-            kind = _number_type(_SEPARATORS.sub("", raw))
+            kind = _number_type(_SEPARATORS.sub("", first + "".join(clean[start + 1 : end])))
             if kind is not None:
                 spans.append(Span(start, end, kind))
     return spans
@@ -124,17 +129,24 @@ def _key(word: str) -> str:
     return _clean(word).rstrip(".").lower()
 
 
+def _street_end(words: Sequence[str], name: int, default: int) -> int:
+    """Koniec adresu: słowo z numerem domu w kilku słowach od ``name`` albo ``default``."""
+    for j in range(name, min(len(words), name + _MAX_STREET_WORDS)):
+        if _HOUSE.fullmatch(_clean(words[j])):
+            return j + 1
+    return default
+
+
 def _addresses_and_dates(words: Sequence[str]) -> list[Span]:
     spans = []
     for i, word in enumerate(words):
         key, clean = _key(word), _clean(word)
-        if key in _STREET and i + 1 < len(words):
-            end = i + 2
-            for j in range(i + 1, min(len(words), i + 1 + _MAX_STREET_WORDS)):
-                if _HOUSE.fullmatch(_clean(words[j])):
-                    end = j + 1
-                    break
-            spans.append(Span(i, end, PiiType.ADRES))
+        glued = _LABEL.match(clean)
+        if glued and glued.group(1).lower() in _STREET:
+            # „ul.Długa 5”: nazwa ulicy jest w tym samym słowie co przedrostek.
+            spans.append(Span(i, _street_end(words, i + 1, i + 1), PiiType.ADRES))
+        elif key in _STREET and i + 1 < len(words):
+            spans.append(Span(i, _street_end(words, i + 1, i + 2), PiiType.ADRES))
         if _POSTAL.fullmatch(clean):
             spans.append(Span(i, min(len(words), i + 2), PiiType.ADRES))
         if key in _BORN and i + 1 < len(words) and _DATE.fullmatch(_clean(words[i + 1])):

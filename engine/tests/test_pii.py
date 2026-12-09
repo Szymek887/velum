@@ -114,3 +114,32 @@ def test_email_split_by_ocr(words, span):
 
 def test_email_not_glued_to_neighbour_word():
     assert _types(["pisz", "jan@wp.pl"]) == [(1, 2, PiiType.EMAIL)]
+
+
+@pytest.mark.parametrize(
+    ("words", "kind"),
+    [
+        (["PESEL:44051401359"], PiiType.PESEL),
+        (["tel.601234567"], PiiType.TELEFON),
+        (["Tel:601-234-567"], PiiType.TELEFON),
+        (["Dowód:ABA300000"], PiiType.DOKUMENT),
+        (["tel:601", "234", "567"], PiiType.TELEFON),
+    ],
+)
+def test_label_glued_to_number(words, kind):
+    assert _types(words) == [(0, len(words), kind)]
+
+
+def test_label_glued_to_invalid_number_is_not_pii():
+    assert _types(["PESEL:44051401358"]) == []
+
+
+@pytest.mark.parametrize(
+    ("words", "span"),
+    [
+        (["Ul.Marszałkowska", "12"], (0, 2)),
+        (["mieszka", "al.Mickiewicza", "5/3", "Kraków"], (1, 3)),
+    ],
+)
+def test_street_prefix_glued_to_name(words, span):
+    assert _types(words) == [(*span, PiiType.ADRES)]
