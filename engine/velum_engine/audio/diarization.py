@@ -10,6 +10,9 @@ from velum_engine.audio.signal import Turn
 from velum_engine.contract import Progress
 from velum_engine.models import segmentation_path, speaker_embedding_path
 
+# Krótsze nagranie nie może zawierać tury (``min_duration_on`` = 0,3 s), więc sherpa jest pomijana.
+MIN_SAMPLES = int(0.3 * SAMPLE_RATE)
+
 
 class Diarizer:
     def __init__(self, settings: AudioSettings) -> None:
@@ -39,12 +42,24 @@ class Diarizer:
         if self._sd.sample_rate != SAMPLE_RATE:
             raise RuntimeError(f"model diaryzacji wymaga {self._sd.sample_rate} Hz")
         progress(0.0)
+        if mono.size < MIN_SAMPLES:
+            progress(1.0)
+            return []
+        failure: list[BaseException] = []
 
         def callback(processed: int, total: int) -> int:
-            progress(processed / total if total else 0.0)
+            # Wyjątek nie może przejść przez kod C++ sherpa: zapamiętujemy go i przerywamy
+            # przetwarzanie niezerowym wynikiem (np. ``Superseded`` z odnowienia znaku życia).
+            try:
+                progress(processed / total if total else 0.0)
+            except BaseException as error:  # noqa: BLE001
+                failure.append(error)
+                return 1
             return 0
 
         result = self._sd.process(np.ascontiguousarray(mono, np.float32), callback=callback)
+        if failure:
+            raise failure[0]
         labels: dict[int, str] = {}
         turns: list[Turn] = []
         for segment in result.sort_by_start_time():

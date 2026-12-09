@@ -48,3 +48,33 @@ def test_diarize_reports_progress(audio_models_dir, tts):
 
     assert len(calls) >= 2
     assert calls[-1] == 1.0
+
+
+class Superseded(Exception):
+    pass
+
+
+def test_diarize_propagates_progress_exception(audio_models_dir, tts):
+    mono = np.concatenate([tts(TEXT_A, "pl_PL-gosia-medium")] * 3)
+    calls = 0
+
+    def progress(value: float) -> None:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise Superseded
+
+    with pytest.raises(Superseded):
+        Diarizer(AudioSettings(models_dir=audio_models_dir)).diarize(mono, progress)
+
+
+@pytest.mark.parametrize("size", [0, 100])
+def test_diarize_empty_or_tiny_input(audio_models_dir, size):
+    calls: list[float] = []
+
+    turns = Diarizer(AudioSettings(models_dir=audio_models_dir)).diarize(
+        np.zeros(size, np.float32), calls.append
+    )
+
+    assert turns == []
+    assert calls == [0.0, 1.0]
