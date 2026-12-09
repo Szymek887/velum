@@ -24,8 +24,8 @@ logger = logging.getLogger(__name__)
 PURPOSE = "reporter-profiles"
 # Wersja 1 (M4): AAD = ``id``, tylko wektory twarzy. Wersja 2: AAD = ``id ‖ rodzaj``, więc
 # szyfrogram twarzy nie da się podstawić w miejsce głosu (i odwrotnie).
-VERSION_ID_ONLY = b""
-VERSION = b""
+VERSION_ID_ONLY = b"\x01"
+VERSION = b"\x02"
 NONCE_BYTES = 12
 EMBEDDING_DIM = 512  # wektor twarzy; głosu: VOICE_DIM
 FACE = "face"

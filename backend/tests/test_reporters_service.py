@@ -43,7 +43,7 @@ def test_embeddings_not_stored_in_plaintext(db, admin):
     profile = reporters.create(db, KEYS, name="A", embeddings=vectors, created_by=admin)
     db.commit()
     assert vectors[0, :8].tobytes() not in profile.face_enc
-    assert profile.face_enc[:1] == b"\x01"
+    assert profile.face_enc[:1] == b"\x02"
 
 
 def test_ciphertext_bound_to_profile(db, admin):
@@ -109,14 +109,14 @@ def test_face_and_voice_ciphertexts_not_swappable(db, admin):
 
 
 def test_old_face_ciphertext_still_loads(db, admin):
-    # M4: wersja , AAD = same id profilu.
+    # M4: wersja \x01, AAD = same id profilu.
     vectors = _vectors()
     profile = reporters.create(db, KEYS, name="A", embeddings=vectors, created_by=admin)
     nonce = bytes(12)
     data = AESGCM(KEYS.derive(reporters.PURPOSE)).encrypt(
         nonce, vectors.tobytes(), profile.id.to_bytes(8, "big")
     )
-    profile.face_enc = b"" + nonce + data
+    profile.face_enc = b"\x01" + nonce + data
     db.commit()
 
     (loaded,) = reporters.load(db, KEYS, [profile.id])
@@ -130,7 +130,7 @@ def test_old_ciphertext_not_accepted_as_voice(db, admin):
     data = AESGCM(KEYS.derive(reporters.PURPOSE)).encrypt(
         nonce, _voice().tobytes(), profile.id.to_bytes(8, "big")
     )
-    profile.voice_enc = b"" + nonce + data
+    profile.voice_enc = b"\x01" + nonce + data
     db.commit()
 
     with pytest.raises(ValueError):
