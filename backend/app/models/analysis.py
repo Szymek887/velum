@@ -5,13 +5,24 @@ Mapa masek (``frames_enc``) i transkrypcja (``words_enc``) są zaszyfrowane kluc
 """
 
 import uuid
+from datetime import datetime
 
-from sqlalchemy import BigInteger, CheckConstraint, Float, ForeignKey, LargeBinary, String
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    LargeBinary,
+    String,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
 from app.models.job import pg_enum
-from velum_engine.contract import TrackCategory, TrackSource
+from velum_engine.contract import TrackCategory, TrackingState, TrackSource
 
 
 class Track(Base):
@@ -28,6 +39,20 @@ class Track(Base):
     source: Mapped[TrackSource] = mapped_column(
         pg_enum(TrackSource, "track_source"), default=TrackSource.AUTO
     )
+    # Zakres klatek jawnie, żeby przegląd sortował i pokazywał ścieżki bez odszyfrowania
+    # ramek (NF-09). ``None`` tylko dla ścieżek zapisanych przed M6.
+    first_frame: Mapped[int | None] = mapped_column(Integer)
+    last_frame: Mapped[int | None] = mapped_column(Integer)
+    # Śledzenie zlecone przez redaktora (WF-25): stan, żądany zakres klatek (wydłużenie do
+    # tyłu do ``tracking_first``, do przodu do ``tracking_last``), czy maska ma zostać do
+    # granicy także po zgubieniu obiektu, i chwila zlecenia (identyfikuje zlecenie).
+    tracking: Mapped[TrackingState | None] = mapped_column(pg_enum(TrackingState, "tracking_state"))
+    tracking_first: Mapped[int | None] = mapped_column(Integer)
+    tracking_last: Mapped[int | None] = mapped_column(Integer)
+    tracking_hold: Mapped[bool] = mapped_column(Boolean, default=False)
+    tracking_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Znak życia trwającego śledzenia (watchdog oznacza zamarłe śledzenie jako błąd).
+    tracking_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class SpeechSegment(Base):

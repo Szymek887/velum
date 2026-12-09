@@ -128,6 +128,13 @@ class Job(Base):
     # dla każdego etapu, więc ponowiona analiza nie odbiera prób renderowi.
     stage_attempt: Mapped[int] = mapped_column(Integer, default=0)
     heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Przegląd (M6): liczba korekt redaktora (statystyki, WF-40) i wersje podglądów.
+    corrections: Mapped[int] = mapped_column(Integer, default=0)
+    # Rośnie przy każdej korekcie; podgląd wyniku jest aktualny, gdy ma tę samą wersję.
+    preview_version: Mapped[int] = mapped_column(Integer, default=0)
+    preview_original: Mapped[bool] = mapped_column(Boolean, default=False)
+    preview_result_version: Mapped[int | None] = mapped_column(Integer)
+    preview_error: Mapped[str | None] = mapped_column(String(255))
 
     def config(self) -> JobConfig:
         return JobConfig(
