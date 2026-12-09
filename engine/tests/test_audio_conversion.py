@@ -233,22 +233,42 @@ def _wer(reference: list[str], hypothesis: list[str]) -> float:
 
 
 @pytest.mark.models
-def test_knnvc_keeps_intelligibility(smoke_settings, smoke_converter, tts):
+def test_knnvc_keeps_intelligibility(smoke_settings, tts):
+    """WER rośnie o nie więcej niż 0,25 dla każdego głosu docelowego z puli.
+
+    Synteza bez szumu, a każdy z ośmiu głosów oceniany na dwóch zdaniach (WER łączny, 26 słów),
+    więc wynik nie zależy od losowania głosu ani od jednego źle rozpoznanego słowa.
+    """
     from velum_engine.audio.transcription import Transcriber
+    from velum_engine.models import knnvc_targets
 
     transcriber = Transcriber(smoke_settings)
 
-    def wer(mono: np.ndarray, text: str) -> float:
-        turns = [Turn("S1", 0, len(mono) * 1000 // SAMPLE_RATE)]
-        segments = transcriber.transcribe(mono, turns, Language.PL, lambda p: None)
-        words = _normalize(" ".join(w.text for s in segments for w in s.words))
-        return _wer(_normalize(text), words)
+    def wer(clips: list[np.ndarray], texts: list[str]) -> float:
+        errors = words = 0.0
+        for mono, text in zip(clips, texts, strict=True):
+            turns = [Turn("S1", 0, len(mono) * 1000 // SAMPLE_RATE)]
+            segments = transcriber.transcribe(mono, turns, Language.PL, lambda p: None)
+            reference = _normalize(text)
+            hypothesis = _normalize(" ".join(w.text for s in segments for w in s.words))
+            errors += _wer(reference, hypothesis) * len(reference)
+            words += len(reference)
+        return errors / words
 
-    mono = tts(TEXT_1, GOSIA)
-    original = wer(mono, TEXT_1)
-    converted = wer(smoke_converter.convert(mono, "S1"), TEXT_1)
-    print(f"WER Whisper tiny: oryginał {original:.2f}, konwersja {converted:.2f}")
-    assert converted <= original + 0.25
+    texts = [TEXT_1, TEXT_2]
+    clips = [tts(text, GOSIA, deterministic=True) for text in texts]
+    original = wer(clips, texts)
+    # Nowy mówca dostaje wolny głos z puli, więc tylu mówców, ile głosów, pokrywa całą pulę.
+    converter = KnnVcConverter(smoke_settings, rng=random.Random(0))
+    pool = knnvc_targets(smoke_settings.models_dir)
+    results = {}
+    for i in range(len(pool)):
+        converted = [converter.convert(mono, f"S{i}") for mono in clips]
+        results[converter._assigned[f"S{i}"].stem] = wer(converted, texts)
+    table = ", ".join(f"{name} {value:.2f}" for name, value in sorted(results.items()))
+    print(f"WER Whisper tiny: oryginał {original:.2f}, konwersje: {table}")
+    assert len(results) == len(pool)
+    assert all(value <= original + 0.25 for value in results.values()), results
 
 
 @pytest.mark.models
