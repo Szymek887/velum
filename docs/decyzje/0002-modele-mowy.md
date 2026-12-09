@@ -21,3 +21,5 @@ Specyfikacja (rozdz. 14) zakłada diaryzację pakietem pyannote.audio, a wymagan
 - Obraz Dockera rośnie o modele mowy (Whisper, sherpa-onnx, ECAPA, WavLM-Large 1,2 GB, cechy puli głosów); pobierane przy budowie przez `python -m velum_engine.models fetch`.
 - Piper (`piper-tts` 1.9.0, GPL-3.0-or-later) jest tylko w grupie `dev` i nie trafia do obrazu (patrz `docs/licencje.md`).
 - Progi `VELUM_VOICE_ACCEPT` (0,50), `VELUM_DIARIZATION_THRESHOLD` (0,5) i `VELUM_ASR_UNSURE` (0,30) do potwierdzenia na zbiorze klienta (M9).
+- Podobieństwo ECAPA na syntezie Piper (iloczyn wektorów znormalizowanych, wektor ze zdania ok. 5 s): ten sam głos 0,87 (`gosia`) i 0,83 (`darkman`), różne głosy 0,13 do 0,16 (`gosia` z `darkman`). Próg `VELUM_VOICE_ACCEPT` (0,50) leży w środku przerwy; na prawdziwych nagraniach (kanał, szum) podobieństwo tego samego mówcy bywa niższe, więc potwierdzenie w M9.
+- Wagi ECAPA wczytywane wprost z `embedding_model.ckpt` i `mean_var_norm_emb.ckpt`, bez `from_hparams`: ten wymaga też `classifier.ckpt` i `label_encoder.txt` (niepotrzebnych do wektorów, nie pobieramy ich) i na Windows tworzy dowiązania symboliczne.
