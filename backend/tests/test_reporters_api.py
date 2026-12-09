@@ -251,10 +251,11 @@ def test_voice_not_written_to_disk(client, admin):
     assert client.post("/api/reporters", json=_voice_body(sample)).status_code == 201
 
     assert [_files(r) - b for r, b in zip(roots, before, strict=True)] == [set(), set()]
-    for root in roots:
-        for path in _files(root):
-            with open(path, "rb") as f:
-                assert sample[1000:1064] not in f.read()
+    # Treść przeszukujemy w katalogu danych; w katalogu tymczasowym systemu wystarcza brak
+    # nowych plików (cudze pliki bywają tam zablokowane przez inne programy).
+    for path in _files(str(get_settings().data_dir)):
+        with open(path, "rb") as f:
+            assert sample[1000:1064] not in f.read()
 
 
 def test_voice_too_short(client, db, admin):
