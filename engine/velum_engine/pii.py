@@ -37,6 +37,8 @@ class Span:
 # Najwięcej słów, na które OCR albo mowa może rozbić jeden numer (np. IBAN w grupach po 4).
 MAX_PARTS = 8
 _SEPARATORS = re.compile(r"[\s\-./()]")
+# Granica słów, na której OCR rozbija adres e-mail: przy „@” albo kropce.
+_EMAIL_JOINT = ("@", ".")
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
 _ID_CARD = re.compile(r"[A-Z]{3}\d{6}")
 _PASSPORT = re.compile(r"[A-Z]{2}\d{7}")
@@ -96,12 +98,23 @@ def _number_type(joined: str) -> PiiType | None:
     return None
 
 
-def _numbers(words: Sequence[str]) -> list[Span]:
+def _joint(left: str, right: str) -> bool:
+    return left.endswith(_EMAIL_JOINT) or right.startswith(_EMAIL_JOINT)
+
+
+def _joined(words: Sequence[str]) -> list[Span]:
+    """Numery i adresy e-mail, także rozbite przez OCR albo mowę na kilka sąsiednich słów."""
+    clean = [_clean(w) for w in words]
     spans = []
     for start in range(len(words)):
+        email = True  # czy wszystkie granice w oknie leżą przy „@” albo kropce
         for end in range(start + 1, min(len(words), start + MAX_PARTS) + 1):
-            joined = _SEPARATORS.sub("", "".join(_clean(w) for w in words[start:end]))
-            kind = _number_type(joined)
+            raw = "".join(clean[start:end])
+            if end - start > 1:
+                email = email and _joint(clean[end - 2], clean[end - 1])
+            if email and _EMAIL.fullmatch(raw):
+                spans.append(Span(start, end, PiiType.EMAIL))
+            kind = _number_type(_SEPARATORS.sub("", raw))
             if kind is not None:
                 spans.append(Span(start, end, kind))
     return spans
@@ -115,8 +128,6 @@ def _addresses_and_dates(words: Sequence[str]) -> list[Span]:
     spans = []
     for i, word in enumerate(words):
         key, clean = _key(word), _clean(word)
-        if _EMAIL.fullmatch(clean):
-            spans.append(Span(i, i + 1, PiiType.EMAIL))
         if key in _STREET and i + 1 < len(words):
             end = i + 2
             for j in range(i + 1, min(len(words), i + 1 + _MAX_STREET_WORDS)):
@@ -174,7 +185,7 @@ def _select(candidates: list[Span]) -> list[Span]:
 def _candidates(words: tuple[str, ...], language: Language) -> tuple[Span, ...]:
     if not words:
         return ()
-    return tuple(_numbers(words) + _addresses_and_dates(words) + _names(words, language))
+    return tuple(_joined(words) + _addresses_and_dates(words) + _names(words, language))
 
 
 def find_pii(words: Sequence[str], language: Language) -> list[Span]:

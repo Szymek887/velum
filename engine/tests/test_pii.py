@@ -98,3 +98,19 @@ def test_masking_covers_overlapping_candidates():
     labelled = {i for s in find_pii(words, PL) for i in range(s.start, s.end)}
     assert pii_words(words, PL) >= labelled | {4}
     assert 0 not in pii_words(["Apteka", "600700800"], PL)
+
+
+@pytest.mark.parametrize(
+    ("words", "span"),
+    [
+        (["kontakt", "jan.kowalski@", "wp.pl"], (1, 3)),
+        (["jan.kowalski", "@", "wp.pl"], (0, 3)),
+        (["jan.kowalski", "@wp.", "pl", "dziś"], (0, 3)),
+    ],
+)
+def test_email_split_by_ocr(words, span):
+    assert (*span, PiiType.EMAIL) in _types(words)
+
+
+def test_email_not_glued_to_neighbour_word():
+    assert _types(["pisz", "jan@wp.pl"]) == [(1, 2, PiiType.EMAIL)]
