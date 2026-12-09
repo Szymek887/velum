@@ -330,14 +330,14 @@ def list_jobs(
     db: DbSession,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
-    job_status: Annotated[JobStatus | None, Query(alias="status")] = None,
+    job_status: Annotated[list[JobStatus] | None, Query(alias="status")] = None,
     batch_id: uuid.UUID | None = None,
 ) -> dict[str, Any]:
     query = select(Job)
     if user.role == Role.OPERATOR:
         query = query.where(Job.owner_id == user.id)
-    if job_status is not None:
-        query = query.where(Job.status == job_status)
+    if job_status:
+        query = query.where(Job.status.in_(job_status))
     if batch_id is not None:
         query = query.where(Job.batch_id == batch_id)
     total = db.scalar(select(func.count()).select_from(query.subquery()))

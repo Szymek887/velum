@@ -303,3 +303,18 @@ def test_job_with_too_many_reporters_rejected(client, operator, queued):
     response = _create(client, [_upload(client, _bytes())], reporter_ids=ids)
 
     assert response.status_code == 422
+
+
+def test_jobs_filter_many_statuses(client, db, operator):
+    from tests.factories import make_job
+
+    for job_status in (JobStatus.W_KOLEJCE, JobStatus.DO_PRZEGLADU, JobStatus.GOTOWE):
+        make_job(db, owner=operator, status=job_status)
+    db.commit()
+
+    response = client.get("/api/jobs", params=[("status", "w_kolejce"), ("status", "gotowe")])
+    assert response.status_code == 200, response.text
+    page = response.json()
+
+    assert page["total"] == 2
+    assert {item["status"] for item in page["items"]} == {"w_kolejce", "gotowe"}
