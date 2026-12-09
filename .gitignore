@@ -18,6 +18,12 @@ secrets/
 data/
 .models/
 
+# Testy e2e: konta, sesje i materiał tworzone przy uruchomieniu, raporty
+frontend/e2e/.auth/
+frontend/e2e/.media/
+frontend/test-results/
+frontend/playwright-report/
+
 # IDE
 .idea/
 .vscode/
