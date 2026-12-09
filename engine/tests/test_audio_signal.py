@@ -61,6 +61,15 @@ def test_uncovered_ignores_short_gaps():
     assert uncovered(spans, _turns(turns), min_ms=4000) == []
 
 
+def test_uncovered_keeps_short_speech_but_not_vad_padding():
+    # Krótkie „tak” osoby postronnej (0,5 s) poza turami też jest mową do zmiany głosu;
+    # pomijane są tylko zakładki VAD (``speech_pad_ms`` po obu stronach) przy krawędzi tury.
+    spans = [(0, 5150), (6000, 6500), (7000, 7150)]
+    turns = [(0, 5000)]
+
+    assert uncovered(spans, _turns(turns)) == [(6000, 6500)]
+
+
 def _turns(pairs):
     return [Turn("S1", start, end) for start, end in pairs]
 

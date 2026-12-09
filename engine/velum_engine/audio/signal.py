@@ -49,20 +49,31 @@ def load_mono(
     return np.clip(np.concatenate(chunks), -1.0, 1.0).astype(np.float32)
 
 
+# Zakładka VAD dodawana z obu stron mowy (ms).
+VAD_PAD_MS = 100
+# Mowa poza turami krótsza od tego to zakładka VAD przy krawędzi tury, nie wypowiedź.
+MIN_UNCOVERED_MS = 2 * VAD_PAD_MS
+
+
 def speech_spans(mono: np.ndarray, rate: int) -> list[tuple[int, int]]:
     """Przedziały mowy w ms według Silero VAD z faster-whisper."""
     from faster_whisper.vad import VadOptions, get_speech_timestamps
 
     found = get_speech_timestamps(
-        mono, VadOptions(min_silence_duration_ms=500, speech_pad_ms=100), sampling_rate=rate
+        mono,
+        VadOptions(min_silence_duration_ms=500, speech_pad_ms=VAD_PAD_MS),
+        sampling_rate=rate,
     )
     return [(item["start"] * 1000 // rate, item["end"] * 1000 // rate) for item in found]
 
 
 def uncovered(
-    spans: list[tuple[int, int]], turns: list[Turn], min_ms: int = 1000
+    spans: list[tuple[int, int]], turns: list[Turn], min_ms: int = MIN_UNCOVERED_MS
 ) -> list[tuple[int, int]]:
-    """Mowa poza turami mówców; zwraca tylko fragmenty dłuższe niż ``min_ms``."""
+    """Mowa poza turami mówców; zwraca tylko fragmenty dłuższe niż ``min_ms``.
+
+    Próg jest mały (zakładki VAD), bo każda mowa poza turami jest traktowana jak osoba
+    postronna i zmieniana (WF-21): krótkie „tak” też zdradza głos."""
     result: list[tuple[int, int]] = []
     for start, end in spans:
         cursor = start

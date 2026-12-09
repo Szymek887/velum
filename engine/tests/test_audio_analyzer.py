@@ -323,3 +323,14 @@ def test_reporter_without_words_stays_untouched(setup, words):
     # Dopełnienie wycięcia osoby postronnej nie wchodzi w turę reportera bez słów.
     assert edit.redacted and edit.redacted[0][0] >= 3000
     assert np.array_equal(out[:, : 3000 * 48], samples[:, : 3000 * 48])
+
+
+def test_short_speech_outside_turns_is_converted(setup):
+    setup["spans"] = [(0, 3000), (5000, 5600)]
+    analyzer, *_ = make([Turn("S1", 0, 3000)], transcriber=ScriptedTranscriber(lambda turn: []))
+
+    segments = run(analyzer)
+    samples, edit, out = _rendered(segments)
+
+    assert ("nieznany", 5000, 5600) in edit.converted
+    assert np.corrcoef(_span(out, 5050, 5550), _span(samples, 5050, 5550))[0, 1] < 0.5
