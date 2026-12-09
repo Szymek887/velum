@@ -62,9 +62,7 @@ class Transcriber:
             progress(done / len(parts))
         return segments
 
-    def _transcribe_chunk(
-        self, audio: np.ndarray, part: Turn, language: Language
-    ) -> SpeechSegment:
+    def _transcribe_chunk(self, audio: np.ndarray, part: Turn, language: Language) -> SpeechSegment:
         """Segment fragmentu; bez rozpoznanych słów ma ``words = []`` (mowa niezrozumiała
         albo nie-mowa), bo render musi znać każdy przedział mówcy (WF-21)."""
         chunk_language = self._language_of(audio, language)

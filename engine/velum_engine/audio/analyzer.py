@@ -44,6 +44,21 @@ def _clamp(turns: list[Turn], samples: int) -> list[Turn]:
     return [t for t in clamped if t.end_ms > t.start_ms]
 
 
+def _cover(segments: list[SpeechSegment], turns: list[Turn]) -> list[SpeechSegment]:
+    """Dopisuje segment bez słów dla tury, której transkrypcja nie dała żadnego segmentu.
+
+    Render zmienia głos i wycina tylko przedziały segmentów, a ``_bounds`` zna tury reportera
+    tylko z segmentów, więc każda tura musi mieć segment (WF-21, zasada ostrożności)."""
+    result = list(segments)
+    for turn in turns:
+        if not any(
+            s.speaker == turn.speaker and s.start_ms < turn.end_ms and s.end_ms > turn.start_ms
+            for s in segments
+        ):
+            result.append(SpeechSegment(turn.speaker, False, turn.start_ms, turn.end_ms, []))
+    return sorted(result, key=lambda s: (s.start_ms, s.end_ms))
+
+
 def _default_diarizer(settings: AudioSettings) -> Callable[[], object]:
     def make():
         from velum_engine.audio.diarization import Diarizer
@@ -132,6 +147,7 @@ class SpeechAnalyzer:
         segments = self._model("transcriber").transcribe(
             mono, everyone, config.language, _band(progress, TRANSCRIBE)
         )
+        segments = _cover(list(segments), everyone)
         reporters = self._reporters(mono, turns, config, visual)
         for segment in segments:
             segment.is_reporter = segment.speaker in reporters

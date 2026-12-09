@@ -6,6 +6,7 @@ import pytest
 from velum_engine import pii
 from velum_engine.audio import analyzer as module
 from velum_engine.audio.analyzer import SpeechAnalyzer
+from velum_engine.audio.render import apply, plan_edit
 from velum_engine.audio.settings import SAMPLE_RATE, AudioSettings
 from velum_engine.audio.signal import Turn
 from velum_engine.contract import (
@@ -242,3 +243,82 @@ def test_state_cleared_after_analyze(setup, fail):
     assert not any(isinstance(v, (np.ndarray, JobConfig, ReporterProfile)) for v in held)
     assert not any(v is cfg or v is MONO for v in held)
     assert pii._candidates.cache_info().currsize == 0
+
+
+class ScriptedTranscriber:
+    """Atrapa Whispera z zadanymi słowami dla mówcy: lista słów (także pusta) albo ``None``,
+    gdy dla tury nie powstaje żaden segment."""
+
+    def __init__(self, script):
+        self.script = script
+
+    def transcribe(self, mono, turns, language, progress):
+        result = []
+        for turn in turns:
+            words = self.script(turn)
+            if words is not None:
+                result.append(
+                    SpeechSegment(
+                        turn.speaker, False, turn.start_ms, turn.end_ms, words, Language.PL
+                    )
+                )
+        progress(1.0)
+        return result
+
+
+def _tone_48k(seconds: int) -> np.ndarray:
+    t = np.arange(seconds * 48_000) / 48_000
+    return np.tile((0.1 * np.sin(2 * np.pi * 300 * t)).astype(np.float32), (2, 1))
+
+
+class _Inverting:
+    def convert(self, mono16k, speaker):
+        return -mono16k
+
+
+def _rendered(segments):
+    samples = _tone_48k(SECONDS)
+    edit = plan_edit(segments, AudioRedaction.BIP, SETTINGS)
+    return samples, edit, apply(samples, 48_000, edit, _Inverting(), SETTINGS)
+
+
+def _span(x, start_ms, end_ms):
+    return x[0, start_ms * 48 : end_ms * 48]
+
+
+@pytest.mark.parametrize("words", [[], None], ids=["bez-slow", "bez-segmentu"])
+def test_bystander_without_words_is_converted(setup, words):
+    analyzer, *_ = make(
+        [Turn("S1", 0, 3000), Turn("S2", 4000, 7000)],
+        transcriber=ScriptedTranscriber(
+            lambda turn: words if turn.speaker == "S2" else [Word("dzień", 100, 400)]
+        ),
+    )
+
+    segments = run(analyzer)
+    samples, edit, out = _rendered(segments)
+
+    assert ("S2", 4000, 7000) in edit.converted
+    middle = (_span(out, 4100, 6900), _span(samples, 4100, 6900))
+    assert np.corrcoef(*middle)[0, 1] < 0.5
+
+
+@pytest.mark.parametrize("words", [[], None], ids=["bez-slow", "bez-segmentu"])
+def test_reporter_without_words_stays_untouched(setup, words):
+    voice = np.zeros(192, np.float32)
+    voice[0] = 1.0
+    profile = ReporterProfile(1, np.zeros((1, 512), np.float32), voice=voice)
+    unsure = Word("Kowalski", 3000, 3300, probability=0.1)
+    analyzer, *_ = make(
+        [Turn("S1", 0, 3000), Turn("S2", 3000, 6000)],
+        transcriber=ScriptedTranscriber(lambda turn: words if turn.speaker == "S1" else [unsure]),
+        embedder=FakeEmbedder([voice, np.ones(192, np.float32) / np.sqrt(192)]),
+    )
+
+    segments = run(analyzer, config(reporters=(profile,)))
+    samples, edit, out = _rendered(segments)
+
+    assert {s.speaker: s.is_reporter for s in segments} == {"S1": True, "S2": False}
+    # Dopełnienie wycięcia osoby postronnej nie wchodzi w turę reportera bez słów.
+    assert edit.redacted and edit.redacted[0][0] >= 3000
+    assert np.array_equal(out[:, : 3000 * 48], samples[:, : 3000 * 48])
