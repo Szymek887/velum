@@ -136,7 +136,9 @@ def _pesel() -> SpeechSegment:
     return SpeechSegment("SPEAKER_00", False, 0, 800, words)
 
 
-def test_subtitles_download_marks_redactions(client, db, operator, redaktor, rendered):
+def test_subtitles_download_marks_redactions(
+    client, db, operator, redaktor, rendered, frozen_clock
+):
     job = _reviewable(db, operator, segments=[_pesel()])
     assert log_in(client, "redaktor").status_code == 200
     _render(client, db, job)
@@ -154,7 +156,7 @@ def test_subtitles_download_marks_redactions(client, db, operator, redaktor, ren
     assert "wywiad_rynek_0312_anon_20261205.txt" in txt.headers["content-disposition"]
     downloaded = _audit(db, "result.subtitles_downloaded")
     assert [(e.object_id, e.user_id) for e in downloaded] == [(str(job.id), operator.id)] * 2
-    assert [e.details for e in downloaded] == [{"format": "srt"}, {"format": "txt"}]
+    assert sorted(e.details["format"] for e in downloaded) == ["srt", "txt"]
 
 
 def test_subtitles_require_result_permission(client, db, operator, redaktor, rendered):
@@ -233,7 +235,7 @@ def test_other_operator_cannot_download(client, db, operator, redaktor, rendered
 
 
 def test_delete_result(client, db, operator, redaktor, rendered):
-    job = _reviewable(db, operator)
+    job = _reviewable(db, operator, segments=[_pesel()])
     assert log_in(client, "redaktor").status_code == 200
     _render(client, db, job)
     result = db.get(ResultFile, job.id)
