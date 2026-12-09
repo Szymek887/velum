@@ -1,6 +1,7 @@
 import numpy as np
 import pytest
 from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from sqlalchemy.exc import IntegrityError
 
 from app import reporters
@@ -95,3 +96,42 @@ def test_voice_roundtrip(db, admin):
     assert np.array_equal(loaded.voice, voice)
     assert loaded.face.shape == (3, 512)
     assert voice[:8].tobytes() not in profile.voice_enc
+
+
+def test_face_and_voice_ciphertexts_not_swappable(db, admin):
+    profile = reporters.create(db, KEYS, name="A", embeddings=_vectors(), created_by=admin)
+    reporters.set_voice(db, KEYS, profile, _voice())
+    profile.voice_enc = profile.face_enc
+    db.commit()
+
+    with pytest.raises(InvalidTag):
+        reporters.load(db, KEYS, [profile.id])
+
+
+def test_old_face_ciphertext_still_loads(db, admin):
+    # M4: wersja , AAD = same id profilu.
+    vectors = _vectors()
+    profile = reporters.create(db, KEYS, name="A", embeddings=vectors, created_by=admin)
+    nonce = bytes(12)
+    data = AESGCM(KEYS.derive(reporters.PURPOSE)).encrypt(
+        nonce, vectors.tobytes(), profile.id.to_bytes(8, "big")
+    )
+    profile.face_enc = b"" + nonce + data
+    db.commit()
+
+    (loaded,) = reporters.load(db, KEYS, [profile.id])
+
+    assert np.array_equal(loaded.face, vectors)
+
+
+def test_old_ciphertext_not_accepted_as_voice(db, admin):
+    profile = reporters.create(db, KEYS, name="A", embeddings=_vectors(), created_by=admin)
+    nonce = bytes(12)
+    data = AESGCM(KEYS.derive(reporters.PURPOSE)).encrypt(
+        nonce, _voice().tobytes(), profile.id.to_bytes(8, "big")
+    )
+    profile.voice_enc = b"" + nonce + data
+    db.commit()
+
+    with pytest.raises(ValueError):
+        reporters.load(db, KEYS, [profile.id])
