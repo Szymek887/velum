@@ -194,3 +194,16 @@ def test_entity_mapping_is_fast_on_long_transcripts():
     spans = [index.words(i * 6, i * 6 + 5) for i in range(0, 20_000, 2)]
     assert spans[:2] == [(0, 1), (2, 3)]
     assert time.perf_counter() - started < 0.5
+
+
+def test_words_absorbed_by_spoken_number_do_not_shorten_the_window():
+    # Puste słowa (liczba zapisana słowami) nie liczą się do limitu słów numeru.
+    words = ["44", "", "0", "5", "14", "", "0", "1", "35", "", "9"]
+
+    assert _types(words) == [(0, 11, PiiType.PESEL)]
+    assert pii_words(words, PL) == set(range(11))
+
+
+def test_spoken_birth_date_with_filler_word():
+    assert _types(["urodziłem", "się", "1", "lutego", "1980"]) == [(0, 5, PiiType.DATA_URODZENIA)]
+    assert _types(["urodziła", "się", "01.02.1980"]) == [(0, 3, PiiType.DATA_URODZENIA)]

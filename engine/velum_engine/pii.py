@@ -53,6 +53,9 @@ _YEAR = re.compile(r"\d{4}(r\.?)?")
 _HOUSE = re.compile(r"\d+[a-zA-Z]?(/\d+[a-zA-Z]?)?")
 _STREET = {"ul", "ulica", "al", "aleja", "aleje", "pl", "plac", "os", "osiedle"}
 _BORN = {"ur", "urodz", "urodzony", "urodzona", "urodzeni", "urodzenia", "born", "dob"}
+# Mowa: „urodziłem się 1 lutego 1980”.
+_BORN |= {"urodziłem", "urodziłam", "urodził", "urodziła", "urodzilem", "urodzilam"}
+_BORN_FILLER = {"się", "sie"}
 # Nazwy miesięcy w dacie zapisanej słowami: polskie w dopełniaczu i angielskie.
 _MONTHS = {
     *"stycznia lutego marca kwietnia maja czerwca lipca sierpnia września października".split(),
@@ -124,11 +127,18 @@ def _joined(words: Sequence[str]) -> list[Span]:
     clean = [_clean(w) for w in words]
     spans = []
     for start in range(len(words)):
+        if not clean[start]:
+            continue  # słowo pochłonięte przez liczbę zapisaną słowami (M5)
+        parts = 1  # niepuste słowa w oknie; puste nie liczą się do MAX_PARTS
         email = True  # czy wszystkie granice w oknie leżą przy „@” albo kropce
         # Numer liczony bez etykiety sklejonej z pierwszym słowem okna.
         label = _LABEL.match(clean[start])
         first = clean[start][label.end() :] if label else clean[start]
-        for end in range(start + 1, min(len(words), start + MAX_PARTS) + 1):
+        for end in range(start + 1, len(words) + 1):
+            if clean[end - 1] and end - start > 1:
+                parts += 1
+                if parts > MAX_PARTS:
+                    break
             raw = "".join(clean[start:end])
             if end - start > 1:
                 email = email and _joint(clean[end - 2], clean[end - 1])
@@ -182,10 +192,12 @@ def _addresses_and_dates(words: Sequence[str]) -> list[Span]:
             # Kod pocztowy z odstępem zamiast myślnika: „00 950 Warszawa”.
             spans.append(Span(i, min(len(words), i + 3), PiiType.ADRES))
         if key in _BORN and i + 1 < len(words):
-            if _DATE.fullmatch(_clean(words[i + 1])):
-                spans.append(Span(i, i + 2, PiiType.DATA_URODZENIA))
-            elif _date_in_words(words[i + 1 : i + 4]):
-                spans.append(Span(i, i + 4, PiiType.DATA_URODZENIA))
+            # „urodziłem się” — słowo „się” nie należy do daty.
+            at = i + 2 if _key(words[i + 1]) in _BORN_FILLER else i + 1
+            if at < len(words) and _DATE.fullmatch(_clean(words[at])):
+                spans.append(Span(i, at + 1, PiiType.DATA_URODZENIA))
+            elif _date_in_words(words[at : at + 3]):
+                spans.append(Span(i, at + 3, PiiType.DATA_URODZENIA))
     return spans
 
 
