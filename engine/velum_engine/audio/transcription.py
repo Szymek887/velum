@@ -50,22 +50,23 @@ class Transcriber:
     def transcribe(
         self, mono: np.ndarray, turns: list[Turn], language: Language, progress: Progress
     ) -> list[SpeechSegment]:
-        """Segmenty z czasami słów w osi całego nagrania; ``is_reporter`` ustala analiza."""
+        """Segment każdego fragmentu tury z czasami słów w osi całego nagrania;
+        ``is_reporter`` ustala analiza."""
         parts = chunks(turns, int(self._settings.chunk_s * 1000))
         segments: list[SpeechSegment] = []
         for done, part in enumerate(parts, 1):
             first = part.start_ms * SAMPLE_RATE // 1000
             last = part.end_ms * SAMPLE_RATE // 1000
             audio = np.ascontiguousarray(mono[first:last], np.float32)
-            segment = self._transcribe_chunk(audio, part, language)
-            if segment is not None:
-                segments.append(segment)
+            segments.append(self._transcribe_chunk(audio, part, language))
             progress(done / len(parts))
         return segments
 
     def _transcribe_chunk(
         self, audio: np.ndarray, part: Turn, language: Language
-    ) -> SpeechSegment | None:
+    ) -> SpeechSegment:
+        """Segment fragmentu; bez rozpoznanych słów ma ``words = []`` (mowa niezrozumiała
+        albo nie-mowa), bo render musi znać każdy przedział mówcy (WF-21)."""
         chunk_language = self._language_of(audio, language)
         generator, _ = self._model.transcribe(
             audio,
@@ -91,8 +92,6 @@ class Transcriber:
                         probability=float(raw.probability),
                     )
                 )
-        if not words:
-            return None
         return SpeechSegment(
             speaker=part.speaker,
             is_reporter=False,

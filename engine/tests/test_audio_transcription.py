@@ -109,14 +109,18 @@ def test_auto_language_limited_to_pl_en(tmp_path):
     assert model.calls[0]["language"] == "en"
 
 
-def test_chunk_without_words_gives_no_segment(tmp_path):
+def test_chunk_without_words_gives_segment_without_words(tmp_path):
+    # Mowa, z której Whisper nie odczytał słów, też jest segmentem: bez niego render nie
+    # zmieniłby głosu osoby postronnej (WF-21), a ``_bounds`` nie znałby tury reportera.
     mono = np.zeros(2 * SAMPLE_RATE, np.float32)
 
     segments = make(FakeModel(words=[]), tmp_path).transcribe(
         mono, [Turn("S1", 0, 2000)], Language.PL, lambda p: None
     )
 
-    assert segments == []
+    assert [(s.speaker, s.start_ms, s.end_ms, s.words, s.language) for s in segments] == [
+        ("S1", 0, 2000, [], Language.PL)
+    ]
 
 
 def test_progress_per_chunk(tmp_path):
