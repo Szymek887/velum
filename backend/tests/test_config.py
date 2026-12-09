@@ -1,3 +1,5 @@
+import re
+
 import pytest
 from pydantic import ValidationError
 
@@ -76,3 +78,16 @@ def test_audio_settings_defaults_match_engine():
     engine = AudioSettings(models_dir=audio.models_dir)
 
     assert audio == engine
+
+
+@pytest.mark.parametrize("field", ["whisper_model", "voice_method", "voice_accept", "asr_unsure"])
+def test_compose_passes_speech_settings_with_defaults(field):
+    from pathlib import Path
+
+    compose = (Path(__file__).resolve().parents[2] / "docker-compose.yml").read_text("utf-8")
+    name = f"VELUM_{field.upper()}"
+    found = re.search(rf"^  {name}: \$\{{{name}:-([^}}]+)\}}$", compose, re.M)
+
+    assert found, f"{name} nie trafia do kontenerów"
+    default = Settings.model_fields[field].default
+    assert type(default)(found.group(1)) == default

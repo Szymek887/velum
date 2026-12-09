@@ -19,6 +19,12 @@ x-backend-env: &backend-env
   # Progi podobieństwa twarzy do profilu reportera: odsłonięcie i oznaczenie do przeglądu.
   VELUM_REPORTER_ACCEPT: ${VELUM_REPORTER_ACCEPT:-0.45}
   VELUM_REPORTER_REVIEW: ${VELUM_REPORTER_REVIEW:-0.30}
+  # Analiza mowy: model Whispera, metoda zmiany głosu osób postronnych (knnvc albo mcadams),
+  # próg podobieństwa głosu do profilu reportera i próg pewności słowa (niżej jest wycinane).
+  VELUM_WHISPER_MODEL: ${VELUM_WHISPER_MODEL:-large-v3-turbo}
+  VELUM_VOICE_METHOD: ${VELUM_VOICE_METHOD:-knnvc}
+  VELUM_VOICE_ACCEPT: ${VELUM_VOICE_ACCEPT:-0.50}
+  VELUM_ASR_UNSURE: ${VELUM_ASR_UNSURE:-0.30}
 
 services:
   db:
