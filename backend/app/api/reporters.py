@@ -76,12 +76,11 @@ def get_photo_embedder() -> Embedder:
 
 @lru_cache(maxsize=1)
 def _voice_embedder() -> VoiceEmbedder:
-    from velum_engine.audio.settings import AudioSettings
     from velum_engine.audio.voice import VoiceEmbedder as Ecapa
 
-    settings = get_settings()
-    # Ten sam embedder co w analizie zadania: wektory profilu i zadania są porównywalne.
-    return Ecapa(AudioSettings(models_dir=settings.models_dir, device=settings.device)).embed_sample
+    # Ten sam embedder i te same ustawienia co w analizie zadania: wektory profilu i zadania
+    # są porównywalne.
+    return Ecapa(get_settings().audio_settings()).embed_sample
 
 
 def get_voice_embedder() -> VoiceEmbedder:

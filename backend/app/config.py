@@ -2,10 +2,12 @@
 
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from velum_engine.audio.settings import AudioSettings
 from velum_engine.vision.settings import VisionSettings
 
 
@@ -39,6 +41,13 @@ class Settings(BaseSettings):
     vision_stride: int = 1
     reporter_accept: float = Field(0.45, ge=0, le=1)
     reporter_review: float = Field(0.30, ge=0, le=1)
+    # Analiza mowy (M5): model Whispera, metoda zmiany głosu osób postronnych (WF-21), próg
+    # podobieństwa głosu do profilu reportera (WF-19) i próg pewności, poniżej którego słowo
+    # osoby postronnej jest wycinane jako niezrozumiałe.
+    whisper_model: str = "large-v3-turbo"
+    voice_method: Literal["knnvc", "mcadams"] = "knnvc"
+    voice_accept: float = Field(0.50, ge=0, le=1)
+    asr_unsure: float = Field(0.30, ge=0, le=1)
 
     @field_validator("upload_chunk_bytes")
     @classmethod
@@ -69,6 +78,16 @@ class Settings(BaseSettings):
             stride=self.vision_stride,
             reporter_accept=self.reporter_accept,
             reporter_review=self.reporter_review,
+        )
+
+    def audio_settings(self) -> AudioSettings:
+        return AudioSettings(
+            models_dir=self.models_dir,
+            device=self.device,
+            whisper_model=self.whisper_model,
+            voice_method=self.voice_method,
+            voice_accept=self.voice_accept,
+            asr_unsure=self.asr_unsure,
         )
 
 

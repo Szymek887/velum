@@ -24,12 +24,12 @@ from app.config import get_settings
 from app.models import Job, JobStatus, ResultFile
 from app.vault.service import Vault
 from app.worker import celery_app
-from velum_engine.analyzers import (
-    AudioAnalyzer,
-    NullAudioAnalyzer,
-    VideoAnalyzer,
-)
-from velum_engine.contract import MediaInfo
+from velum_engine.analyzers import AudioAnalyzer, VideoAnalyzer
+from velum_engine.audio import subtitles
+from velum_engine.audio.analyzer import SpeechAnalyzer
+from velum_engine.audio.conversion import VoiceConverter, make_converter
+from velum_engine.audio.settings import AudioSettings
+from velum_engine.contract import Category, MediaInfo, SpeechSegment
 from velum_engine.media import EXTENSIONS
 from velum_engine.pipeline import analyze, render
 from velum_engine.vision.analyzer import VisionAnalyzer
@@ -44,20 +44,27 @@ FAILURE_MESSAGE = "Błąd przetwarzania materiału"
 GAVE_UP_MESSAGE = "Przetwarzanie przerwane po kolejnych awariach"
 
 Analyzers = Callable[[], tuple[VideoAnalyzer, AudioAnalyzer]]
+# Konwerter zmiany głosu tworzony z ustawień (w testach zastępowany atrapą).
+VoiceFactory = Callable[[AudioSettings], VoiceConverter]
 
 
 _VISION: VisionAnalyzer | None = None
+_SPEECH: SpeechAnalyzer | None = None
 
 
 def default_analyzers() -> tuple[VideoAnalyzer, AudioAnalyzer]:
-    """Analizatory używane przez worker: detektory obrazu (M4); mowa dochodzi w M5.
+    """Analizatory używane przez worker: detektory obrazu (M4) i analiza mowy (M5).
 
-    Jeden analizator obrazu na proces, więc modele ładują się raz (przy pierwszym zadaniu).
+    Po jednym analizatorze na proces, więc modele ładują się raz (przy pierwszym zadaniu,
+    które ich potrzebuje).
     """
-    global _VISION
+    global _VISION, _SPEECH
+    settings = get_settings()
     if _VISION is None:
-        _VISION = VisionAnalyzer(get_settings().vision_settings())
-    return _VISION, NullAudioAnalyzer()
+        _VISION = VisionAnalyzer(settings.vision_settings())
+    if _SPEECH is None:
+        _SPEECH = SpeechAnalyzer(settings.audio_settings())
+    return _VISION, _SPEECH
 
 
 ANALYZERS: Analyzers = default_analyzers
@@ -236,8 +243,31 @@ def _remove_older_attempts(root: Path, job_id: uuid.UUID, attempt: int) -> None:
             shutil.rmtree(path, ignore_errors=True)
 
 
-def run_render(db: Session, vault: Vault, job_id: uuid.UUID, attempt: int) -> None:
-    """Renderuje wynik zatwierdzonego zadania (WF-26); zadania niezatwierdzonego nie rusza."""
+def _write_subtitles(target_dir: Path, segments: list[SpeechSegment]) -> Path:
+    """Napisy SRT i transkrypcja TXT obok wyniku; zwraca ścieżkę napisów.
+
+    Zawierają tylko to, co słychać w wyniku: wycięte słowa są zastąpione ``[usunięto]``,
+    a mówcy mają etykiety bez nazwisk (WF-22).
+    """
+    srt = target_dir / "result.srt"
+    srt.write_text(subtitles.to_srt(segments), encoding="utf-8")
+    srt.with_suffix(".txt").write_text(subtitles.to_text(segments), encoding="utf-8")
+    return srt
+
+
+def run_render(
+    db: Session,
+    vault: Vault,
+    job_id: uuid.UUID,
+    attempt: int,
+    *,
+    voice: VoiceFactory | None = None,
+) -> None:
+    """Renderuje wynik zatwierdzonego zadania (WF-26); zadania niezatwierdzonego nie rusza.
+
+    Przy kategorii Głos dźwięk jest zmieniany według przejrzanej transkrypcji (bip lub cisza,
+    zmiana głosu osób postronnych), a obok wyniku powstają napisy i transkrypcja.
+    """
     job = claim(db, job_id, attempt, {JobStatus.ZATWIERDZONE}, JobStatus.EKSPORT)
     if job is None:
         return
@@ -246,6 +276,12 @@ def run_render(db: Session, vault: Vault, job_id: uuid.UUID, attempt: int) -> No
         info = MediaInfo.from_json(job.media)
         filename = result_filename(job.source, info, clock.utcnow())
         tracks = analysis_store.load_tracks(db, vault, job_id)
+        # Bez kategorii Głos dźwięk jest kopiowany bez zmian i napisy nie powstają.
+        speech = Category.GLOS.value in job.categories
+        segments = analysis_store.load_segments(db, vault, job_id) if speech else None
+        redaction = job.audio_redaction
+        audio_settings = get_settings().audio_settings()
+        make_voice = voice or make_converter
         db.rollback()
         # Pozostałości po przerwanych próbach nie mogą trafić do wyniku ani zostać na dysku.
         _remove_older_attempts(vault.root, job_id, attempt)
@@ -262,7 +298,13 @@ def run_render(db: Session, vault: Vault, job_id: uuid.UUID, attempt: int) -> No
                 dst,
                 preset=get_settings().encoder_preset,
                 progress=ProgressWriter(db, job_id, attempt),
+                segments=segments,
+                audio_redaction=redaction,
+                # Model zmiany głosu ładuje się dopiero, gdy są osoby postronne.
+                voice=lambda: make_voice(audio_settings),
+                audio_settings=audio_settings,
             )
+        srt = _write_subtitles(target_dir, segments) if segments is not None else None
         job = _lock(db, job_id)
         if job is None or job.attempt != attempt:
             raise Superseded()
@@ -275,6 +317,7 @@ def run_render(db: Session, vault: Vault, job_id: uuid.UUID, attempt: int) -> No
                 video_codec=info.video_codec,
                 audio_codec=info.audio_codec,
                 size_bytes=dst.stat().st_size,
+                subtitles_path=srt.relative_to(vault.root).as_posix() if srt else None,
             )
         )
         job.status = JobStatus.GOTOWE

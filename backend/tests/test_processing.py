@@ -342,12 +342,15 @@ def test_deleted_reporter_ignored_in_analysis(db, vault, owner):
     assert recorder.configs[0].reporters == ()
 
 
-def test_default_analyzers_use_vision_detectors():
+def test_default_analyzers_use_vision_and_speech_models():
+    from velum_engine.audio.analyzer import SpeechAnalyzer
     from velum_engine.vision.analyzer import VisionAnalyzer
 
     video, audio = processing.default_analyzers()
-    again, _ = processing.default_analyzers()
+    again_video, again_audio = processing.default_analyzers()
 
     assert isinstance(video, VisionAnalyzer)
-    assert again is video  # modele ładowane raz na proces workera
-    assert isinstance(audio, NullAudioAnalyzer)
+    assert isinstance(audio, SpeechAnalyzer)
+    # Modele ładowane raz na proces workera.
+    assert again_video is video and again_audio is audio
+    assert audio.settings == processing.get_settings().audio_settings()
