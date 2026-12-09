@@ -46,6 +46,12 @@ TIMINGS: dict[str, tuple[float, float]] = {}
 
 
 @pytest.fixture(scope="module")
+def tts(tts):
+    """Synteza bez szumu: te same klipy w każdym przebiegu, więc wynik ASR i progi są stabilne."""
+    return lambda text, voice, **kwargs: tts(text, voice, deterministic=True, **kwargs)
+
+
+@pytest.fixture(scope="module")
 def settings(audio_models_dir) -> AudioSettings:
     return AudioSettings(models_dir=audio_models_dir, whisper_model="tiny", voice_method="knnvc")
 
