@@ -3,7 +3,7 @@
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from velum_engine.vision.settings import VisionSettings
@@ -37,8 +37,8 @@ class Settings(BaseSettings):
     models_dir: Path = Path("/opt/velum/models")
     device: str = "cpu"
     vision_stride: int = 1
-    reporter_accept: float = 0.45
-    reporter_review: float = 0.30
+    reporter_accept: float = Field(0.45, ge=0, le=1)
+    reporter_review: float = Field(0.30, ge=0, le=1)
 
     @field_validator("upload_chunk_bytes")
     @classmethod
@@ -54,6 +54,13 @@ class Settings(BaseSettings):
         if value < 1:
             raise ValueError("Krok analizy klatek musi być dodatni")
         return value
+
+    @model_validator(mode="after")
+    def _thresholds_ordered(self) -> "Settings":
+        # Odwrócone progi odsłaniałyby niepewne dopasowania bez oznaczenia do przeglądu.
+        if self.reporter_review > self.reporter_accept:
+            raise ValueError("Próg przeglądu reportera nie może być wyższy niż próg akceptacji")
+        return self
 
     def vision_settings(self) -> VisionSettings:
         return VisionSettings(
