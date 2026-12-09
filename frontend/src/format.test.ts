@@ -45,5 +45,7 @@ describe('format', () => {
     expect(formatRetention(86400)).toBe('1 dzień')
     expect(formatRetention(36 * 3600)).toBe('36 godzin')
     expect(formatRetention(3600)).toBe('1 godzina')
+    expect(formatRetention(5)).toBe('5 sekund')
+    expect(formatRetention(120)).toBe('2 minuty')
   })
 })

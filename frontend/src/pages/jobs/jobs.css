@@ -1,0 +1,209 @@
+/* Nowe zadanie: układ ze szkicu A (2 × 2 panele i pasek akcji). */
+
+.new-job-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s-5);
+  align-items: start;
+}
+
+.new-job .panel > * + * {
+  margin-top: var(--s-5);
+}
+
+.choices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+}
+
+.reporters {
+  max-height: 18rem;
+  overflow-y: auto;
+  padding-right: var(--s-2);
+}
+
+.options {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-5);
+  padding-top: var(--s-5);
+  border-top: 1px solid var(--linia);
+}
+
+/* Retencja: etykieta i podpowiedź nad wierszem „wartość + jednostka”. */
+.retention {
+  display: grid;
+  grid-template-columns: 8rem 12rem 1fr;
+  column-gap: var(--s-3);
+  row-gap: var(--s-1);
+  align-items: start;
+}
+
+.retention > .field:first-child {
+  display: contents;
+}
+
+.retention > .field:first-child > .field-label,
+.retention > .field:first-child > .field-hint,
+.retention > .field:first-child > .field-error {
+  grid-column: 1 / -1;
+}
+
+.retention > .field:first-child > .input {
+  grid-column: 1;
+  grid-row: 3;
+}
+
+.retention > .field:first-child > .field-error {
+  grid-row: 4;
+}
+
+/* Jednostka ma etykietę dla czytników ekranu; wzrokowo opisuje ją wspólna etykieta pola. */
+.retention > .field:last-child {
+  grid-column: 2;
+  grid-row: 3;
+  margin-top: 0;
+}
+
+.retention > .field:last-child > .field-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.action-bar {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--s-5);
+  margin: var(--s-5) calc(-1 * var(--s-6)) calc(-1 * var(--s-6));
+  padding: var(--s-4) var(--s-6);
+  background: var(--karta);
+  border-top: 1px solid var(--linia);
+}
+
+.action-bar-messages {
+  flex: 1;
+}
+
+.action-bar .alert,
+.action-bar .notice {
+  margin: 0;
+}
+
+/* --- Pliki ------------------------------------------------------------------------ */
+
+.dropzone {
+  display: grid;
+  justify-items: start;
+  gap: var(--s-3);
+  padding: var(--s-5);
+  border: 2px dashed var(--linia-mocna);
+  border-radius: var(--r-panel);
+  background: var(--papier);
+}
+
+.dropzone-active {
+  border-color: var(--prusy);
+  background: var(--prusy-jasny);
+}
+
+.dropzone-text {
+  margin: 0;
+}
+
+.file-input:focus-visible + .file-button {
+  outline: 3px solid var(--prusy);
+  outline-offset: 2px;
+}
+
+.file-button {
+  cursor: pointer;
+}
+
+.files {
+  margin: var(--s-4) 0 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--linia);
+}
+
+.file {
+  display: grid;
+  gap: var(--s-2);
+  padding: var(--s-3) 0;
+  border-bottom: 1px solid var(--linia);
+}
+
+.file-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-3);
+}
+
+.file-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.file-size {
+  color: var(--tusz-2);
+  font-size: var(--t-14);
+}
+
+.file-state {
+  margin-left: auto;
+  font-size: var(--t-14);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.file-ready .file-state {
+  color: var(--sukces);
+}
+
+.file-rejected .file-state,
+.file-failed .file-state,
+.file-error {
+  color: var(--blad);
+}
+
+.file-error {
+  margin: 0;
+  font-weight: 600;
+  font-size: var(--t-14);
+}
+
+.file-media {
+  margin: 0;
+  color: var(--tusz-2);
+  font-size: var(--t-14);
+}
+
+.file-actions {
+  display: flex;
+  gap: var(--s-2);
+  margin-left: calc(-1 * var(--s-2));
+}
+
+.file-actions .btn {
+  min-height: 2rem;
+}
+
+.leftovers {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.leftovers li {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+}

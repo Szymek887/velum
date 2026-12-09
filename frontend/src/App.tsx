@@ -8,8 +8,10 @@ import { homeFor } from './auth/roles'
 import { ToastProvider } from './components/Toast'
 import { AppShell } from './layout/AppShell'
 import { LoginPage } from './pages/auth/LoginPage'
+import { NewJobPage } from './pages/jobs/NewJobPage'
 
 const EVERYONE: Role[] = ['operator', 'redaktor', 'admin', 'iod']
+const CREATORS: Role[] = ['operator', 'redaktor']
 
 function Home() {
   const { me } = useAuth()
@@ -41,6 +43,14 @@ const routes: RouteObject[] = [
     element: <Shell />,
     children: [
       { index: true, element: <Home /> },
+      {
+        path: 'zadania/nowe',
+        element: (
+          <RequireRole roles={CREATORS}>
+            <NewJobPage />
+          </RequireRole>
+        ),
+      },
       { path: '*', element: <NotFound /> },
     ],
   },

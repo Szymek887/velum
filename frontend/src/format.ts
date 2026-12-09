@@ -66,18 +66,24 @@ export function formatTimecode(ms: number, fps?: readonly [number, number] | nul
   return `${base}:${pad(Math.min(frame, Math.ceil(rate) - 1))}`
 }
 
-/** Polska odmiana liczebnika: `[1, 2–4, 5+]`, np. `['dzień', 'dni', 'dni']`. */
+const pluralRules = new Intl.PluralRules('pl-PL')
+
+/** Polska odmiana liczebnika: formy `[1, 2–4, 5+]`, np. `['dzień', 'dni', 'dni']`. */
 export function plural(count: number, forms: readonly [string, string, string]): string {
-  const ones = count % 10
-  const tens = count % 100
-  let form = forms[2]
-  if (count === 1) form = forms[0]
-  else if (ones >= 2 && ones <= 4 && (tens < 12 || tens > 14)) form = forms[1]
+  const category = pluralRules.select(count)
+  const form = category === 'one' ? forms[0] : category === 'few' ? forms[1] : forms[2]
   return `${count} ${form}`
 }
 
-/** Retencja w dniach, gdy dzieli się bez reszty, w przeciwnym razie w godzinach. */
+const SPANS: ReadonlyArray<[number, readonly [string, string, string]]> = [
+  [86400, ['dzień', 'dni', 'dni']],
+  [3600, ['godzina', 'godziny', 'godzin']],
+  [60, ['minuta', 'minuty', 'minut']],
+  [1, ['sekunda', 'sekundy', 'sekund']],
+]
+
+/** Okres w największej jednostce, która dzieli go bez reszty: `3 dni`, `36 godzin`, `5 sekund`. */
 export function formatRetention(seconds: number): string {
-  if (seconds % 86400 === 0) return plural(seconds / 86400, ['dzień', 'dni', 'dni'])
-  return plural(Math.round(seconds / 3600), ['godzina', 'godziny', 'godzin'])
+  const [unit, forms] = SPANS.find(([size]) => seconds % size === 0) ?? SPANS[3]
+  return plural(seconds / unit, forms)
 }
