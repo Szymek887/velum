@@ -42,6 +42,8 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/jobs", tags=["jobs"])
 
 MAX_BATCH = 10
+# Profili reporterów w jednym zadaniu (WF-09: jeden lub więcej); ograniczenie od nadużyć.
+MAX_REPORTERS = 20
 NOT_UPLOADED = "Plik nie został wgrany ani sprawdzony"
 MP3_VOICE_ONLY = "Dla pliku MP3 dostępna jest tylko kategoria Głos"
 UNKNOWN_REPORTER = "Nieznany profil reportera"
@@ -75,12 +77,12 @@ class JobCreate(BaseModel):
     categories: list[Category] = Field(default_factory=lambda: list(Category), min_length=1)
     text_strict_mode: bool = False
     language: Language = Language.AUTO
-    reporter_ids: list[int] = Field(default_factory=list)
+    reporter_ids: list[int] = Field(default_factory=list, max_length=MAX_REPORTERS)
     retention_s: int | None = None
     mask_style: MaskStyle = MaskStyle.WYPELNIENIE
     audio_redaction: AudioRedaction = AudioRedaction.BIP
 
-    @field_validator("upload_ids", "categories")
+    @field_validator("upload_ids", "categories", "reporter_ids")
     @classmethod
     def _unique(cls, values: list[Any]) -> list[Any]:
         if len(set(values)) != len(values):

@@ -286,3 +286,20 @@ def test_failed_job_creation_keeps_upload_for_retry(client, db, operator, queued
     assert retried.json()["results"][0]["job_id"] == upload_id
     db.expire_all()
     assert db.get(Job, uuid.UUID(upload_id)).status == JobStatus.W_KOLEJCE
+
+
+def test_job_with_repeated_reporter_rejected(client, db, operator, queued):
+    reporter = _reporter(db)
+
+    response = _create(client, [_upload(client, _bytes())], reporter_ids=[reporter, reporter])
+
+    assert response.status_code == 422
+
+
+def test_job_with_too_many_reporters_rejected(client, operator, queued):
+    from app.api.jobs import MAX_REPORTERS
+
+    ids = list(range(1, MAX_REPORTERS + 2))
+    response = _create(client, [_upload(client, _bytes())], reporter_ids=ids)
+
+    assert response.status_code == 422
