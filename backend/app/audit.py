@@ -34,6 +34,7 @@ class Action(StrEnum):
     RESULT_DELETED = "result.deleted"
     REPORTER_CREATED = "reporter.created"
     REPORTER_DELETED = "reporter.deleted"
+    REPORTER_VOICE_SET = "reporter.voice_set"
 
 
 def record(

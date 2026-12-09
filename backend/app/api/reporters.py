@@ -1,22 +1,25 @@
 """Profile reporterów (WF-42): zakładanie i usuwanie przez administratora, lista do wyboru
 w konfiguracji zadania (WF-09).
 
-Zdjęcia przychodzą jako base64 w JSON-ie i są przetwarzane tylko w pamięci: Starlette zapisuje
-części formularza multipart większe niż 1 MiB do pliku tymczasowego, a zdjęcia nie mogą
-zostać na dysku. Po wyliczeniu wektorów zdjęcia są porzucane.
+Zdjęcia i próbka głosu (WAV, MP3, M4A) przychodzą jako base64 w JSON-ie i są przetwarzane
+tylko w pamięci: Starlette zapisuje części formularza multipart większe niż 1 MiB do pliku
+tymczasowego, a te dane nie mogą zostać na dysku. Po wyliczeniu wektorów są porzucane.
 
-Treść żądania (do ok. 70 MB) jest czytana dopiero po sprawdzeniu uprawnień: FastAPI wczytuje
+Treść żądania (do ok. 98 MB) jest czytana dopiero po sprawdzeniu uprawnień: FastAPI wczytuje
 i parsuje parametr ``body`` przed zależnościami, więc endpoint nie ma takiego parametru, tylko
 czyta strumień sam, z limitem.
 """
 
 import base64
 import binascii
+import io
 import math
 from collections.abc import Callable
 from datetime import datetime
+from functools import lru_cache
 from typing import Annotated
 
+import av
 import numpy as np
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.concurrency import run_in_threadpool
@@ -33,14 +36,25 @@ from app.db import get_db
 from app.deps import client_ip, require_roles
 from app.models import ReporterProfile, Role, User
 from app.models.reporter import MAX_PHOTOS, MIN_PHOTOS
+from velum_engine.audio.signal import load_mono
 
 router = APIRouter(prefix="/api/reporters", tags=["reporters"])
 
 MAX_PHOTO_BYTES = 5 * 1024 * 1024
 # Najdłuższy tekst base64 zdjęcia o dozwolonym rozmiarze (sprawdzany przed dekodowaniem).
 MAX_PHOTO_B64 = 4 * math.ceil(MAX_PHOTO_BYTES / 3)
-# Największa treść żądania: komplet zdjęć w base64 i zapas na nazwę i składnię JSON.
-MAX_BODY_BYTES = MAX_PHOTOS * MAX_PHOTO_B64 + 64 * 1024
+MAX_VOICE_BYTES = 20 * 1024 * 1024
+MAX_VOICE_B64 = 4 * math.ceil(MAX_VOICE_BYTES / 3)
+MAX_VOICE_SECONDS = 10 * 60
+# Najmniej mowy (według VAD) w próbce głosu, żeby wektor był wiarygodny (WF-42).
+MIN_SPEECH_SECONDS = 30
+# Kontenery, które PyAV podaje dla WAV, MP3 i M4A/AAC (``mov,mp4,m4a,3gp,3g2,mj2``).
+VOICE_CONTAINERS = frozenset({"wav", "mp3", "mov", "mp4", "m4a"})
+# Zapas na nazwę i składnię JSON.
+JSON_OVERHEAD = 64 * 1024
+MAX_VOICE_BODY_BYTES = MAX_VOICE_B64 + JSON_OVERHEAD
+# Największa treść żądania: komplet zdjęć i próbka głosu w base64.
+MAX_BODY_BYTES = MAX_PHOTOS * MAX_PHOTO_B64 + MAX_VOICE_B64 + JSON_OVERHEAD
 NOT_FOUND = "Nie ma takiego profilu"
 TOO_LARGE = "Treść żądania jest za duża"
 
@@ -48,6 +62,7 @@ DbSession = Annotated[Session, Depends(get_db)]
 Admin = Annotated[User, Depends(require_roles(Role.ADMIN))]
 Anyone = Annotated[User, Depends(require_roles(Role.ADMIN, Role.REDAKTOR, Role.OPERATOR))]
 Embedder = Callable[[bytes], np.ndarray]
+VoiceEmbedder = Callable[[np.ndarray], tuple[np.ndarray, float]]
 
 
 def get_photo_embedder() -> Embedder:
@@ -57,9 +72,25 @@ def get_photo_embedder() -> Embedder:
     return lambda image: embed_photo(settings, image)
 
 
+@lru_cache(maxsize=1)
+def _voice_embedder() -> VoiceEmbedder:
+    from velum_engine.audio.settings import AudioSettings
+    from velum_engine.audio.voice import VoiceEmbedder as Ecapa
+
+    settings = get_settings()
+    # Ten sam embedder co w analizie zadania: wektory profilu i zadania są porównywalne.
+    return Ecapa(AudioSettings(models_dir=settings.models_dir, device=settings.device)).embed_sample
+
+
+def get_voice_embedder() -> VoiceEmbedder:
+    """Model głosu (ECAPA, ok. 80 MB) ładowany przy pierwszej próbce, nie przy starcie API."""
+    return _voice_embedder()
+
+
 class ReporterCreate(BaseModel):
     name: str
     photos: list[str]
+    voice: str | None = None
 
     @field_validator("name")
     @classmethod
@@ -68,6 +99,10 @@ class ReporterCreate(BaseModel):
         if not 1 <= len(name) <= 128:
             raise ValueError("Nazwa profilu: od 1 do 128 znaków")
         return name
+
+
+class VoiceUpload(BaseModel):
+    voice: str
 
 
 class ReporterOut(BaseModel):
@@ -118,18 +153,62 @@ def _embed_all(embed: Embedder, photos: list[bytes]) -> np.ndarray:
     return np.stack(vectors)
 
 
-async def _read_body(request: Request) -> ReporterCreate:
-    """Treść żądania z limitem ``MAX_BODY_BYTES``, sprawdzana jak parametr ``body``."""
+def _decode_voice(text: str) -> np.ndarray:
+    """Próbka głosu z base64 jako mono 16 kHz; wszystko w pamięci (PyAV z ``BytesIO``)."""
+    too_big = _unprocessable(f"Próbka głosu jest za duża (maks. {MAX_VOICE_BYTES // 2**20} MB)")
+    if len(text) > MAX_VOICE_B64:
+        raise too_big
+    try:
+        data = base64.b64decode(text, validate=True)
+    except (binascii.Error, ValueError):
+        raise _unprocessable("Próbka głosu nie jest poprawnie zakodowana (base64)") from None
+    if len(data) > MAX_VOICE_BYTES:
+        raise too_big
+    unsupported = _unprocessable("Nieobsługiwany format próbki głosu (WAV, MP3, M4A)")
+    too_long = _unprocessable(f"Próbka głosu jest za długa (maks. {MAX_VOICE_SECONDS // 60} min)")
+    try:
+        with av.open(io.BytesIO(data)) as container:
+            formats = set(container.format.name.split(","))
+            if not formats & VOICE_CONTAINERS or not container.streams.audio:
+                raise unsupported
+            # Czas z nagłówka pozwala odrzucić zbyt długą próbkę bez dekodowania.
+            if container.duration and container.duration / av.time_base > MAX_VOICE_SECONDS:
+                raise too_long
+        mono = load_mono(io.BytesIO(data))
+    except (av.error.FFmpegError, ValueError, IndexError):
+        raise unsupported from None
+    if len(mono) == 0:
+        raise unsupported
+    if len(mono) > MAX_VOICE_SECONDS * 16_000:
+        raise too_long
+    return mono
+
+
+def _embed_voice(embed: VoiceEmbedder, mono: np.ndarray) -> tuple[np.ndarray, int]:
+    too_short = _unprocessable(
+        f"Próbka głosu musi zawierać co najmniej {MIN_SPEECH_SECONDS} s mowy"
+    )
+    try:
+        vector, speech_s = embed(mono)
+    except ValueError:
+        raise too_short from None
+    if speech_s < MIN_SPEECH_SECONDS:
+        raise too_short
+    return vector, int(speech_s)
+
+
+async def _read_body[M: BaseModel](request: Request, model: type[M], limit: int) -> M:
+    """Treść żądania z limitem ``limit``, sprawdzana jak parametr ``body``."""
     declared = request.headers.get("content-length", "")
-    if declared.isdigit() and int(declared) > MAX_BODY_BYTES:
+    if declared.isdigit() and int(declared) > limit:
         raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, TOO_LARGE)
     raw = bytearray()
     async for chunk in request.stream():
         raw += chunk
-        if len(raw) > MAX_BODY_BYTES:
+        if len(raw) > limit:
             raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, TOO_LARGE)
     try:
-        return ReporterCreate.model_validate_json(bytes(raw))
+        return model.model_validate_json(bytes(raw))
     except ValidationError as error:
         raise RequestValidationError(error.errors(include_url=False)) from None
 
@@ -149,22 +228,35 @@ async def create_reporter(
     admin: Admin,
     db: DbSession,
     embed: Annotated[Embedder, Depends(get_photo_embedder)],
+    embed_voice: Annotated[VoiceEmbedder, Depends(get_voice_embedder)],
 ) -> ReporterCreated:
     # Zależności (sesja, rola) są już sprawdzone; dopiero teraz treść żądania.
-    body = await _read_body(request)
+    body = await _read_body(request, ReporterCreate, MAX_BODY_BYTES)
     # Dekodowanie, detekcja twarzy (sekundy) i zapis w puli wątków, poza pętlą zdarzeń.
-    return await run_in_threadpool(_create, body, request, admin, db, embed)
+    return await run_in_threadpool(_create, body, request, admin, db, embed, embed_voice)
 
 
 def _create(
-    body: ReporterCreate, request: Request, admin: User, db: Session, embed: Embedder
+    body: ReporterCreate,
+    request: Request,
+    admin: User,
+    db: Session,
+    embed: Embedder,
+    embed_voice: VoiceEmbedder,
 ) -> ReporterCreated:
     photos = _decode(body.photos)
+    # Tanie sprawdzenia próbki (format, rozmiar, długość) przed liczeniem wektorów twarzy.
+    mono = None if body.voice is None else _decode_voice(body.voice)
     vectors = _embed_all(embed, photos)
     del photos
+    voice = None if mono is None else _embed_voice(embed_voice, mono)
+    del mono
     profile = reporters.create(
         db, get_key_provider(), name=body.name, embeddings=vectors, created_by=admin
     )
+    if voice is not None:
+        reporters.set_voice(db, get_key_provider(), profile, voice[0])
+        _audit_voice(db, request, admin, profile.id, voice[1])
     # Bez nazwy profilu w szczegółach: to imię i nazwisko reportera (WF-43).
     audit.record(
         db,
@@ -179,10 +271,61 @@ def _create(
     return ReporterCreated(
         id=profile.id,
         name=profile.name,
-        has_voice=False,
+        has_voice=voice is not None,
         photo_count=profile.photo_count,
         created_at=profile.created_at,
     )
+
+
+def _audit_voice(db: Session, request: Request, admin: User, profile_id: int, speech_s: int):
+    # Bez nazwy profilu w szczegółach (WF-43).
+    audit.record(
+        db,
+        Action.REPORTER_VOICE_SET,
+        user_id=admin.id,
+        ip=client_ip(request),
+        object_type="reporter",
+        object_id=profile_id,
+        details={"speech_s": speech_s},
+    )
+
+
+@router.put(
+    "/{profile_id}/voice",
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {"application/json": {"schema": VoiceUpload.model_json_schema()}},
+        }
+    },
+)
+async def put_voice(
+    profile_id: int,
+    request: Request,
+    admin: Admin,
+    db: DbSession,
+    embed_voice: Annotated[VoiceEmbedder, Depends(get_voice_embedder)],
+) -> ReporterOut:
+    body = await _read_body(request, VoiceUpload, MAX_VOICE_BODY_BYTES)
+    return await run_in_threadpool(_set_voice, profile_id, body, request, admin, db, embed_voice)
+
+
+def _set_voice(
+    profile_id: int,
+    body: VoiceUpload,
+    request: Request,
+    admin: User,
+    db: Session,
+    embed_voice: VoiceEmbedder,
+) -> ReporterOut:
+    profile = db.get(ReporterProfile, profile_id)
+    if profile is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, NOT_FOUND)
+    vector, speech_s = _embed_voice(embed_voice, _decode_voice(body.voice))
+    reporters.set_voice(db, get_key_provider(), profile, vector)
+    _audit_voice(db, request, admin, profile.id, speech_s)
+    db.commit()
+    return ReporterOut(id=profile.id, name=profile.name, has_voice=True)
 
 
 @router.get("")

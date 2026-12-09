@@ -1,16 +1,19 @@
 import base64
 import hashlib
+import io
 import os
 import tempfile
+import wave
 
 import numpy as np
 import pytest
 from sqlalchemy import select
 
-from app.api.reporters import get_photo_embedder
+from app.api.reporters import get_photo_embedder, get_voice_embedder
 from app.config import get_settings
 from app.models import AuditLog, ReporterProfile, Role
 from tests.factories import log_in, make_user
+from velum_engine.testing import make_media
 
 MB = 1024 * 1024
 TWO_FACES = b"dwie-twarze"
@@ -35,9 +38,32 @@ def _body(*photos: bytes, name: str = "Anna Reporterka") -> dict:
 PHOTOS = (b"zdjecie-1", b"zdjecie-2", b"zdjecie-3")
 
 
+SPEECH_S: dict[str, float | None] = {"value": 45.0}
+
+
+def _embed_voice(mono: np.ndarray) -> tuple[np.ndarray, float]:
+    if SPEECH_S["value"] is None:
+        raise ValueError("próbka głosu nie zawiera fragmentu mowy dłuższego niż 1,5 s")
+    v = np.random.default_rng(len(mono)).normal(size=192).astype(np.float32)
+    return v / np.linalg.norm(v), SPEECH_S["value"]
+
+
+def _wav(seconds: float = 2.0, rate: int = 16_000, seed: int = 0) -> bytes:
+    samples = np.random.default_rng(seed).integers(-3000, 3000, int(seconds * rate), np.int16)
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as out:
+        out.setnchannels(1)
+        out.setsampwidth(2)
+        out.setframerate(rate)
+        out.writeframes(samples.tobytes())
+    return buf.getvalue()
+
+
 @pytest.fixture(autouse=True)
 def embedder(client):
+    SPEECH_S["value"] = 45.0
     client.app.dependency_overrides[get_photo_embedder] = lambda: _embed
+    client.app.dependency_overrides[get_voice_embedder] = lambda: _embed_voice
 
 
 @pytest.fixture
@@ -194,3 +220,221 @@ def test_largest_allowed_profile_fits_body_limit():
     photos = [_b64(b"\xff" * api.MAX_PHOTO_BYTES)] * 10
     body = json.dumps({"name": "x" * 128, "photos": photos}).encode()
     assert len(body) <= api.MAX_BODY_BYTES
+
+
+def _voice_body(data: bytes, *photos: bytes) -> dict:
+    return {**_body(*(photos or PHOTOS)), "voice": _b64(data)}
+
+
+def test_create_with_voice(client, db, admin):
+    # T-28: profil z trzema zdjęciami i próbką głosu.
+    sample = _wav()
+
+    response = client.post("/api/reporters", json=_voice_body(sample))
+
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["has_voice"] is True
+    db.expire_all()
+    profile = db.get(ReporterProfile, body["id"])
+    assert profile.voice_enc[:1] == b"\x02" and sample[100:164] not in profile.voice_enc
+    (entry,) = _audit(db, "reporter.voice_set")
+    assert entry.details == {"speech_s": 45} and entry.object_id == str(body["id"])
+    assert "Anna" not in str(entry.details)
+
+
+def test_voice_not_written_to_disk(client, admin):
+    roots = [str(get_settings().data_dir), tempfile.gettempdir()]
+    before = [_files(r) for r in roots]
+    sample = _wav(20.0, seed=5)
+
+    assert client.post("/api/reporters", json=_voice_body(sample)).status_code == 201
+
+    assert [_files(r) - b for r, b in zip(roots, before, strict=True)] == [set(), set()]
+    for root in roots:
+        for path in _files(root):
+            with open(path, "rb") as f:
+                assert sample[1000:1064] not in f.read()
+
+
+def test_voice_too_short(client, db, admin):
+    SPEECH_S["value"] = 20.0
+
+    response = client.post("/api/reporters", json=_voice_body(_wav()))
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "Próbka głosu musi zawierać co najmniej 30 s mowy"
+    assert db.scalars(select(ReporterProfile)).first() is None
+
+
+def test_voice_without_speech_fragment(client, db, admin):
+    SPEECH_S["value"] = None  # embedder: brak fragmentu mowy dłuższego niż 1,5 s
+
+    response = client.post("/api/reporters", json=_voice_body(_wav()))
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "Próbka głosu musi zawierać co najmniej 30 s mowy"
+    assert db.scalars(select(ReporterProfile)).first() is None
+
+
+def test_voice_empty_recording_unsupported(client, admin):
+    response = client.post("/api/reporters", json=_voice_body(_wav(0.0)))
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "Nieobsługiwany format próbki głosu (WAV, MP3, M4A)"
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "name"),
+    [
+        ({"fmt": "mp3", "video": None, "audio": "libmp3lame"}, "mp3"),
+        ({"fmt": "mp4", "video": None, "audio": "aac"}, "m4a"),
+    ],
+)
+def test_voice_formats_accepted(client, admin, kwargs, name):
+    buf = io.BytesIO()
+    make_media(buf, **kwargs)
+
+    response = client.post("/api/reporters", json=_voice_body(buf.getvalue()))
+
+    assert response.status_code == 201, (name, response.text)
+
+
+@pytest.mark.parametrize("data", [b"to nie jest dzwiek", b"", b"RIFF" + b"\x00" * 64])
+def test_voice_unsupported_format(client, db, admin, data):
+    response = client.post("/api/reporters", json=_voice_body(data))
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "Nieobsługiwany format próbki głosu (WAV, MP3, M4A)"
+    assert db.scalars(select(ReporterProfile)).first() is None
+
+
+def test_voice_video_without_audio_unsupported(client, admin):
+    buf = io.BytesIO()
+    make_media(buf, audio=None)
+
+    response = client.post("/api/reporters", json=_voice_body(buf.getvalue()))
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "Nieobsługiwany format próbki głosu (WAV, MP3, M4A)"
+
+
+def test_voice_too_large(client, admin, monkeypatch):
+    import app.api.reporters as api
+
+    monkeypatch.setattr(api, "MAX_VOICE_BYTES", 1000)
+    monkeypatch.setattr(api, "MAX_VOICE_B64", 4 * ((1000 + 2) // 3))
+
+    response = client.post("/api/reporters", json=_voice_body(_wav()))
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "Próbka głosu jest za duża (maks. 20 MB)"
+
+
+def test_voice_too_long(client, admin, monkeypatch):
+    import app.api.reporters as api
+
+    monkeypatch.setattr(api, "MAX_VOICE_SECONDS", 1)
+
+    response = client.post("/api/reporters", json=_voice_body(_wav(3.0)))
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "Próbka głosu jest za długa (maks. 10 min)"
+
+
+def test_voice_invalid_base64(client, admin):
+    body = {**_body(*PHOTOS), "voice": "to nie jest base64!"}
+    response = client.post("/api/reporters", json=body)
+    assert response.status_code == 422
+    assert response.json()["detail"] == "Próbka głosu nie jest poprawnie zakodowana (base64)"
+
+
+def _create_plain(client) -> int:
+    return client.post("/api/reporters", json=_body(*PHOTOS)).json()["id"]
+
+
+def test_put_voice_sets_and_replaces_sample(client, db, admin):
+    profile_id = _create_plain(client)
+
+    first = client.put(f"/api/reporters/{profile_id}/voice", json={"voice": _b64(_wav(2.0))})
+    db.expire_all()
+    before = db.get(ReporterProfile, profile_id).voice_enc
+    second = client.put(f"/api/reporters/{profile_id}/voice", json={"voice": _b64(_wav(3.0))})
+
+    assert first.status_code == 200, first.text
+    assert first.json() == {"id": profile_id, "name": "Anna Reporterka", "has_voice": True}
+    assert second.status_code == 200
+    db.expire_all()
+    assert db.get(ReporterProfile, profile_id).voice_enc != before
+    assert len(_audit(db, "reporter.voice_set")) == 2
+
+
+def test_put_voice_too_short_keeps_profile(client, db, admin):
+    profile_id = _create_plain(client)
+    SPEECH_S["value"] = 10.0
+
+    response = client.put(f"/api/reporters/{profile_id}/voice", json={"voice": _b64(_wav())})
+
+    assert response.status_code == 422
+    db.expire_all()
+    assert db.get(ReporterProfile, profile_id).voice_enc is None
+
+
+def test_put_voice_unknown_profile(client, admin):
+    response = client.put("/api/reporters/999/voice", json={"voice": _b64(_wav())})
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Nie ma takiego profilu"
+
+
+@pytest.mark.parametrize("role", [Role.OPERATOR, Role.REDAKTOR])
+def test_put_voice_requires_admin(client, db, role):
+    make_user(db, login="ktos", role=role)
+    assert log_in(client, "ktos").status_code == 200
+
+    # Treść jest śmieciem: 403 (a nie 422) dowodzi, że nie została wczytana.
+    assert client.put("/api/reporters/1/voice", **GARBAGE).status_code == 403
+
+
+def test_put_voice_anonymous_rejected(client):
+    assert client.put("/api/reporters/1/voice", **GARBAGE).status_code == 401
+
+
+def test_put_voice_body_over_limit_rejected(client, admin, monkeypatch):
+    import app.api.reporters as api
+
+    monkeypatch.setattr(api, "MAX_VOICE_BODY_BYTES", 1000)
+    profile_id = _create_plain(client)
+
+    response = client.put(f"/api/reporters/{profile_id}/voice", json={"voice": "A" * 2000})
+
+    assert response.status_code == 413
+
+
+def test_largest_allowed_profile_with_voice_fits_body_limit():
+    import json
+
+    import app.api.reporters as api
+
+    photos = [_b64(b"\xff" * api.MAX_PHOTO_BYTES)] * 10
+    voice = _b64(b"\xff" * api.MAX_VOICE_BYTES)
+    body = json.dumps({"name": "x" * 128, "photos": photos, "voice": voice}).encode()
+    assert len(body) <= api.MAX_BODY_BYTES
+    assert len(json.dumps({"voice": voice}).encode()) <= api.MAX_VOICE_BODY_BYTES
+
+
+def test_mp3_job_accepts_profile_with_voice(client, db, admin):
+    # T-23: MP3 wymaga profilu z próbką głosu (WF-09); tu profil z próbką założony przez API.
+    from app.api.jobs import get_enqueue
+    from tests.test_jobs_api import _bytes, _create, _upload
+
+    client.app.dependency_overrides[get_enqueue] = lambda: lambda job_id, attempt: None
+    with_voice = client.post("/api/reporters", json=_voice_body(_wav())).json()["id"]
+    without_voice = _create_plain(client)
+    mp3 = _upload(client, _bytes(fmt="mp3", video=None, audio="libmp3lame"), "audio.mp3")
+
+    accepted = _create(client, [mp3], reporter_ids=[with_voice]).json()["results"][0]
+    rejected = _create(client, [mp3], reporter_ids=[without_voice]).json()["results"][0]
+
+    assert accepted["job_id"] is not None and accepted["error"] is None
+    assert rejected["job_id"] is None
+    assert rejected["error"] == "Profil reportera bez próbki głosu"

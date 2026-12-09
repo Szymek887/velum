@@ -148,7 +148,7 @@ def _reporter(db, *, voice: bool = False) -> int:
         db, get_key_provider(), name="Anna", embeddings=vectors, created_by=admin
     )
     if voice:
-        profile.voice_enc = b"glos"  # M5; tu liczy się tylko obecność próbki
+        reporters.set_voice(db, get_key_provider(), profile, np.eye(1, 192, dtype=np.float32)[0])
     db.commit()
     return profile.id
 
