@@ -303,10 +303,15 @@ class _Invert:
 
 
 def _segments(*spans):
-    """(mówca, reporter, początek, koniec, [wycięte (początek, koniec)])."""
+    """(mówca, reporter, początek, koniec, [wycięte (początek, koniec)]); każdy segment ma
+    też odczytane słowo (osoba postronna bez słów byłaby wycięta w całości)."""
     return [
         SpeechSegment(
-            speaker, reporter, start, end, [Word("x", a, b, redacted=True) for a, b in cut]
+            speaker,
+            reporter,
+            start,
+            end,
+            [Word("x", start, start + 1)] + [Word("x", a, b, redacted=True) for a, b in cut],
         )
         for speaker, reporter, start, end, cut in spans
     ]
