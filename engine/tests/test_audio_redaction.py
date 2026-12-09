@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 from velum_engine.audio.redaction import MAX_TAIL_MS, extend_word_ends, mark_pii, redacted_spans
 from velum_engine.audio.settings import AudioSettings
@@ -65,7 +66,8 @@ def test_different_speakers_are_not_joined():
 
     mark_pii([first, second], SETTINGS)
 
-    assert _redacted(first) == [] and _redacted(second) == []
+    # Część numeru po słowie „pesel” jest wycinana, ale nie łączy się z drugim mówcą.
+    assert _redacted(first) == ["440514"] and _redacted(second) == []
 
 
 def test_reporter_personal_data_is_redacted_too():
@@ -225,3 +227,71 @@ def test_bystander_segment_without_words_is_cut_whole():
 
 def test_reporter_segment_without_words_is_not_cut():
     assert redacted_spans([SpeechSegment("S1", True, 0, 1000, [])], 40) == []
+
+
+# Numery podyktowane z błędem rozpoznania (zła cyfra, zgubiona grupa) albo rozbite na grupy:
+# w mowie wycinane bez sprawdzania sumy kontrolnej (zasada ostrożności, NF-05).
+@pytest.mark.parametrize(
+    ("text", "expected", "kind"),
+    [
+        ("mój PESEL to 85031204410", ["85031204410"], "pesel"),
+        ("PESEL 850312 04417", ["850312", "04417"], "pesel"),
+        ("PESEL 850 312 044 17", ["850", "312", "044", "17"], "pesel"),
+        ("mój PESEL to 85031204418", ["85031204418"], "pesel"),
+        ("mój PESEL to 8 5 0 3 1 2 0 4 4 1 8", list("85031204418"), "pesel"),
+        ("numer telefonu 604 123 45", ["604", "123", "45"], "telefon"),
+        (
+            "mój numer to sześćset cztery sto dwadzieścia trzy czterysta pięćdziesiąt sześć",
+            "sześćset cztery sto dwadzieścia trzy czterysta pięćdziesiąt sześć".split(),
+            None,
+        ),
+    ],
+)
+def test_dictated_numbers_cut_without_checksum(text, expected, kind):
+    segment = _segment(text, probs=[0.9] * len(text.split()))
+
+    mark_pii([segment], SETTINGS)
+
+    assert _redacted(segment) == expected
+    if kind is not None:
+        assert {w.pii_type for w in segment.words if w.redacted} == {kind}
+
+
+def test_tail_group_after_filler_is_cut_after_keyword():
+    segment = _segment("PESEL 850 312 044 eee 17 dziękuję")
+
+    mark_pii([segment], SETTINGS)
+
+    assert _redacted(segment) == ["850", "312", "044", "eee", "17"]
+
+
+def test_short_partial_number_after_keyword_is_cut():
+    segment = _segment("telefon 604 12 dziękuję")
+
+    mark_pii([segment], SETTINGS)
+
+    assert _redacted(segment) == ["604", "12"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "mam 3 dzieci i 2 psy",
+        "w 2024 roku przyszło 300 osób",
+        "kosztowało sto tysięcy złotych",
+        "to jest numer 1 na liście",
+    ],
+)
+def test_ordinary_numbers_are_kept(text):
+    segment = _segment(text)
+
+    mark_pii([segment], SETTINGS)
+
+    assert _redacted(segment) == []
+
+
+def test_text_in_frame_still_requires_checksum():
+    # Reguła bez sumy kontrolnej dotyczy tylko mowy; tekst z kadru (M4) bez zmian.
+    from velum_engine.pii import find_pii
+
+    assert find_pii(["PESEL", "85031204418"], Language.PL) == []

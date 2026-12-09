@@ -1,5 +1,6 @@
 """Dane osobowe w transkrypcji: oznaczanie słów i przedziały czasu do wycięcia (WF-20)."""
 
+import re
 from itertools import groupby
 
 import numpy as np
@@ -7,7 +8,7 @@ import numpy as np
 from velum_engine.audio.settings import SAMPLE_RATE, AudioSettings
 from velum_engine.audio.spoken import normalize
 from velum_engine.contract import Language, SpeechSegment, Word
-from velum_engine.pii import find_pii, pii_words
+from velum_engine.pii import PiiType, find_pii, pii_words
 
 
 def _turns(segments: list[SpeechSegment]) -> list[list[SpeechSegment]]:
@@ -63,6 +64,127 @@ def _mark(word: Word, pii_type: str) -> None:
     word.redacted = True
 
 
+# Numery w mowie (tylko tu, nie w tekście z kadru): ciąg cyfr podyktowany w grupach jest
+# wycinany bez sumy kontrolnej, bo ASR myli pojedyncze cyfry i gubi grupy (NF-05).
+MIN_NUMBER_DIGITS = 6
+# Po słowie kluczowym wycinany jest już krótszy ciąg (część numeru) ...
+MIN_KEYWORD_DIGITS = 3
+# ... jeśli zaczyna się najdalej tyle słów po nim („mój PESEL to 850…”).
+KEYWORD_REACH = 3
+# Słowa kluczowe numeru i typ numeru (``None``: typ z rozpoznania albo z długości): całe
+# słowa oraz początki słów odmienianych.
+_KEYWORD_WORDS: dict[str, PiiType | None] = {
+    "tel": PiiType.TELEFON,
+    "konto": PiiType.KONTO,
+    "konta": PiiType.KONTO,
+    "kontem": PiiType.KONTO,
+    "koncie": PiiType.KONTO,
+    "nip": PiiType.DOKUMENT,
+    "nr": None,
+}
+_KEYWORD_STEMS: tuple[tuple[str, PiiType | None], ...] = (
+    ("pesel", PiiType.PESEL),
+    ("telefon", PiiType.TELEFON),
+    ("komórk", PiiType.TELEFON),
+    ("komork", PiiType.TELEFON),
+    ("phone", PiiType.TELEFON),
+    ("rachun", PiiType.KONTO),
+    ("account", PiiType.KONTO),
+    ("dowod", PiiType.DOKUMENT),
+    ("dowód", PiiType.DOKUMENT),
+    ("paszport", PiiType.DOKUMENT),
+    ("passport", PiiType.DOKUMENT),
+    ("legitymac", PiiType.DOKUMENT),
+    ("regon", PiiType.DOKUMENT),
+    ("numer", None),
+    ("number", None),
+)
+# Słowa wtrącone między grupami numeru („eee”), po których dalsze cyfry należą do numeru.
+_FILLERS = {"eee", "yyy", "hmm", "mmm", "eh", "uh", "um", "i", "a", "and", "oraz"}
+# Kwota to nie numer: ciąg cyfr przed nazwą waluty zostaje.
+_CURRENCIES = {"zł", "złotych", "złote", "złoty", "pln", "euro", "eur", "dolarów", "usd"}
+_NUMBER = re.compile(r"\+?\d+")
+_SEPARATORS = re.compile(r"[\-./()]")
+
+
+def _digits(word: str) -> str | None:
+    """Cyfry słowa będącego grupą numeru („850”, „17.”, „+48”) albo ``None``."""
+    text = _SEPARATORS.sub("", word.strip(" ,;:!?\"'„”«»"))
+    return text.lstrip("+") if text and _NUMBER.fullmatch(text) else None
+
+
+def _keyword(word: str) -> tuple[bool, PiiType | None]:
+    key = word.strip(" ,;:!?\"'„”«».").lower()
+    if key in _KEYWORD_WORDS:
+        return True, _KEYWORD_WORDS[key]
+    for stem, kind in _KEYWORD_STEMS:
+        if key.startswith(stem):
+            return True, kind
+    return False, None
+
+
+def _runs(words: list[str]) -> list[tuple[int, int, int]]:
+    """Ciągi grup cyfr (początek, koniec, liczba cyfr); słowa pochłonięte przez liczbę
+    zapisaną słowami (puste) należą do ciągu."""
+    runs: list[tuple[int, int, int]] = []
+    i = 0
+    while i < len(words):
+        if not _digits(words[i]):
+            i += 1
+            continue
+        start, count = i, 0
+        while i < len(words) and (not words[i] or _digits(words[i])):
+            count += len(_digits(words[i]) or "")
+            i += 1
+        runs.append((start, i, count))
+    return runs
+
+
+def _guess(digits: int) -> PiiType:
+    return {11: PiiType.PESEL, 9: PiiType.TELEFON, 26: PiiType.KONTO}.get(digits, PiiType.DOKUMENT)
+
+
+def _spoken_numbers(words: list[str], types: dict[int, str]) -> dict[int, str]:
+    """Typy słów ciągów cyfr do wycięcia w mowie bez sumy kontrolnej.
+
+    Ciąg co najmniej ``MIN_NUMBER_DIGITS`` cyfr (po sklejeniu grup) jest wycinany zawsze, a po
+    słowie kluczowym (pesel, telefon, numer, konto, dowód…) już od ``MIN_KEYWORD_DIGITS`` cyfr,
+    razem z dalszymi grupami oddzielonymi jednym wtrąceniem („850 312 044 eee 17”). Ciąg przed
+    nazwą waluty to kwota i zostaje."""
+    found: dict[int, str] = {}
+    previous_end: int | None = None  # koniec ostatniego wyciętego ciągu po słowie kluczowym
+    previous_kind: str | None = None
+    for start, end, count in _runs(words):
+        before = [j for j in range(start - 1, -1, -1) if words[j]][:KEYWORD_REACH]
+        hits = [_keyword(words[j]) for j in before]
+        keyword = any(hit for hit, _ in hits)
+        kind = next((k.value for hit, k in hits if hit and k is not None), None)
+        after = next((words[j] for j in range(end, len(words)) if words[j]), "")
+        if after.strip(" ,;:!?.").lower() in _CURRENCIES:
+            previous_end = None
+            continue
+        tail = (
+            previous_end is not None
+            and start - previous_end <= 1
+            and all(
+                words[j].strip(" ,;:!?.").lower() in _FILLERS for j in range(previous_end, start)
+            )
+        )
+        if tail:
+            kind = previous_kind
+        elif not (count >= MIN_NUMBER_DIGITS or (keyword and count >= MIN_KEYWORD_DIGITS)):
+            previous_end = None
+            continue
+        if kind is None:
+            known = [types[j] for j in range(start, end) if j in types]
+            kind = known[0] if known else _guess(count).value
+        first = previous_end if tail else start
+        for j in range(first, end):
+            found[j] = kind
+        previous_end, previous_kind = (end, kind) if (keyword or tail) else (None, None)
+    return found
+
+
 def mark_pii(segments: list[SpeechSegment], settings: AudioSettings) -> None:
     """Oznacza słowa z danymi osobowymi do wycięcia; dane szuka w całej turze mówcy."""
     for turn in _turns(segments):
@@ -71,6 +193,7 @@ def mark_pii(segments: list[SpeechSegment], settings: AudioSettings) -> None:
             continue
         normalized = normalize([w.text for w in words], _language(turn))
         types = _types(normalized, _language(turn))
+        types |= _spoken_numbers(normalized, types)
         previous: str | None = None
         for i, word in enumerate(words):
             kind = types.get(i)
