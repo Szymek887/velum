@@ -289,7 +289,7 @@ def _analyzed_and_approved(db, vault, owner, media=None, **overrides) -> Job:
     buf.seek(0)
     info = probe(buf)
     job = make_job(
-        db, owner=owner, attempt=1, media=info.to_json(), source="wywiad.mp4", **overrides
+        db, owner=owner, attempt=1, media=info.to_json(), **{"source": "wywiad.mp4", **overrides}
     )
     vault.create(job)
     vault.write_original(job.id, buf)
