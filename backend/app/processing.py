@@ -18,7 +18,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
-from app import analysis_store, audit, clock, jobs, reporters
+from app import analysis_store, audit, clock, jobs, previews, reporters
 from app.audit import Action
 from app.config import get_settings
 from app.models import Job, JobStatus, ResultFile
@@ -198,12 +198,22 @@ def run_analysis(
             db, Action.JOB_ANALYZED, user_id=None, ip=None, object_type="job", object_id=job_id
         )
         db.commit()
+        _request_preview(job_id, job.preview_version)
     except Superseded:
         db.rollback()
         logger.info("Próba %s zadania %s jest nieaktualna", attempt, job_id)
     except Exception:
         logger.exception("Analiza zadania %s nie powiodła się", job_id)
         fail(db, job_id, attempt, "analysis")
+
+
+def _request_preview(job_id: uuid.UUID, version: int) -> None:
+    """Podglądy do przeglądu (M6). Błąd kolejki nie psuje analizy: podgląd można zlecić
+    ponownie z widoku przeglądu."""
+    try:
+        previews.enqueue_preview(job_id, version)
+    except Exception:
+        logger.exception("Nie udało się zlecić podglądu zadania %s", job_id)
 
 
 def result_filename(source: str, info: MediaInfo, moment: datetime) -> str:

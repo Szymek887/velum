@@ -10,19 +10,20 @@ import uuid
 from collections.abc import Callable
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app import analysis_store, audit, previews, review, tracking
+from app import analysis_store, audit, previews, ranges, review, tracking
 from app.api.jobs import JobOut, Reviewer, Viewer, job_out, visible_job
 from app.audit import Action
 from app.db import get_db
 from app.deps import client_ip, current_session, get_session_store
 from app.models import Job, JobStatus, Role, Track, User
 from app.sessions import SessionData, SessionStore
-from app.vault.service import get_vault
-from velum_engine.contract import Box
+from app.vault.service import VaultNotFoundError, get_vault
+from velum_engine.contract import Box, VideoCodec
 
 logger = logging.getLogger(__name__)
 
@@ -399,3 +400,108 @@ def update_word(
         raise _http(error) from None
     _finish(db, job, correction, user, request, preview, tracking)
     return WordOut(index=index, **word.__dict__)
+
+
+# --- Podglądy (WF-24) --------------------------------------------------------------------
+
+PREVIEW_MISSING = "Podgląd nie jest jeszcze gotowy"
+STREAM_PIECE = 256 * 1024
+
+
+def _stream(reader, start: int, length: int):
+    try:
+        reader.seek(start)
+        remaining = length
+        while remaining > 0:
+            piece = reader.read(min(STREAM_PIECE, remaining))
+            if not piece:
+                break
+            remaining -= len(piece)
+            yield piece
+    finally:
+        reader.close()
+
+
+def _serve(db: Session, job: Job, name: str, range_header: str | None) -> Response:
+    """Odtwarzanie z sejfu z obsługą ``Range``; bez wpisu w audycie (audytowane jest
+    otwarcie przeglądu), bez zapisu w pamięci podręcznej przeglądarki."""
+    vault = get_vault(db)
+    try:
+        size = vault.blob_size(job.id, name)
+        reader = vault.blob_reader(job.id, name)
+    except (VaultNotFoundError, FileNotFoundError):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, PREVIEW_MISSING) from None
+    media_type = "audio/mp4" if job.video_codec == VideoCodec.BRAK else "video/mp4"
+    headers = {"Accept-Ranges": "bytes", "Cache-Control": "private, no-store"}
+    try:
+        span = ranges.parse_range(range_header, size)
+    except ranges.RangeNotSatisfiable:
+        reader.close()
+        return Response(
+            status_code=status.HTTP_416_RANGE_NOT_SATISFIABLE,
+            headers={**headers, "Content-Range": f"bytes */{size}"},
+        )
+    db.rollback()
+    if span is None:
+        headers["Content-Length"] = str(size)
+        return StreamingResponse(_stream(reader, 0, size), media_type=media_type, headers=headers)
+    start, end = span
+    headers["Content-Length"] = str(end - start + 1)
+    headers["Content-Range"] = f"bytes {start}-{end}/{size}"
+    return StreamingResponse(
+        _stream(reader, start, end - start + 1),
+        status_code=status.HTTP_206_PARTIAL_CONTENT,
+        media_type=media_type,
+        headers=headers,
+    )
+
+
+@router.get("/{job_id}/preview/original")
+def preview_original(
+    job_id: uuid.UUID,
+    user: Viewer,
+    db: DbSession,
+    range_header: Annotated[str | None, Header(alias="Range")] = None,
+) -> Response:
+    job = readable_job(db, job_id, user)
+    if not job.preview_original:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, PREVIEW_MISSING)
+    return _serve(db, job, previews.ORIGINAL, range_header)
+
+
+@router.get("/{job_id}/preview/result")
+def preview_result(
+    job_id: uuid.UUID,
+    user: Viewer,
+    db: DbSession,
+    v: Annotated[int, Query(ge=0)],
+    range_header: Annotated[str | None, Header(alias="Range")] = None,
+) -> Response:
+    """Podgląd wyniku w wersji ``v``; wersja nieaktualna albo jeszcze nieistniejąca → 404."""
+    job = readable_job(db, job_id, user)
+    if job.preview_result_version != v:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, PREVIEW_MISSING)
+    return _serve(db, job, previews.result_name(v), range_header)
+
+
+@router.post("/{job_id}/preview", status_code=status.HTTP_202_ACCEPTED)
+def request_preview(
+    job_id: uuid.UUID, user: Reviewer, db: DbSession, preview: PreviewQueue
+) -> PreviewOut:
+    """Ponowne zlecenie podglądu (np. po błędzie albo utracie zlecenia w kolejce)."""
+    job = readable_job(db, job_id, user)
+    if job.status != JobStatus.DO_PRZEGLADU:
+        raise HTTPException(status.HTTP_409_CONFLICT, review.NOT_IN_REVIEW)
+    job.preview_error = None
+    db.commit()
+    preview(job.id, job.preview_version)
+    return preview_out(job)
+
+
+@router.get("/{job_id}/frames")
+def read_frame_times(job_id: uuid.UUID, user: Viewer, db: DbSession) -> list[int]:
+    """Czasy kolejnych klatek podglądu w ms (od pierwszej klatki)."""
+    job = readable_job(db, job_id, user)
+    if not job.preview_original:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, PREVIEW_MISSING)
+    return previews.frame_times(get_vault(db), job.id)
