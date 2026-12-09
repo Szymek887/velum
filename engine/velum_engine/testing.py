@@ -45,9 +45,12 @@ def make_media(
     video_streams: int = 1,
     pattern: Callable[[int], np.ndarray] | None = None,
     tone_hz: float = 440,
+    audio_rate: int = AUDIO_RATE,
+    audio_layout: str = "stereo",
 ) -> None:
     """Zapisuje materiał testowy; ``pts`` (w ms) pozwala zbudować zmienną liczbę klatek/s,
-    a ``tone_hz`` to częstotliwość sinusa w ścieżce dźwiękowej."""
+    a ``tone_hz`` to częstotliwość sinusa w ścieżce dźwiękowej o częstotliwości
+    próbkowania ``audio_rate`` i układzie kanałów ``audio_layout``."""
     pattern = pattern or default_pattern(width, height)
     duration_s = (pts[-1] / 1000 + 1 / fps) if pts else frames / fps
     with av.open(dst, "w", format=fmt) as out:
@@ -68,8 +71,8 @@ def make_media(
         audios = []
         if audio:
             for _ in range(audio_streams):
-                stream = out.add_stream(audio, rate=AUDIO_RATE)
-                stream.layout = "stereo"
+                stream = out.add_stream(audio, rate=audio_rate)
+                stream.layout = audio_layout
                 audios.append(stream)
         cover = None
         if attached_pic:
@@ -88,15 +91,16 @@ def make_media(
                 out.mux(stream.encode(frame.reformat(format=pix_fmt)))
             out.mux(stream.encode())
 
-        samples = int(duration_s * AUDIO_RATE)
+        samples = int(duration_s * audio_rate)
+        channels = len(av.AudioLayout(audio_layout).channels)
         for stream in audios:
             t = 0
             while t < samples:
                 n = min(AUDIO_FRAME, samples - t)
-                tone = 0.1 * np.sin(2 * np.pi * tone_hz * (np.arange(t, t + n) / AUDIO_RATE))
-                planes = np.stack([tone, tone]).astype(np.float32)
-                frame = av.AudioFrame.from_ndarray(planes, format="fltp", layout="stereo")
-                frame.sample_rate, frame.pts = AUDIO_RATE, t
+                tone = 0.1 * np.sin(2 * np.pi * tone_hz * (np.arange(t, t + n) / audio_rate))
+                planes = np.stack([tone] * channels).astype(np.float32)
+                frame = av.AudioFrame.from_ndarray(planes, format="fltp", layout=audio_layout)
+                frame.sample_rate, frame.pts = audio_rate, t
                 out.mux(stream.encode(frame))
                 t += n
             out.mux(stream.encode())
