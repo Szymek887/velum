@@ -2,19 +2,27 @@
 
 import random
 import secrets
-from typing import Protocol
+import threading
+from pathlib import Path
+from typing import Any, Protocol
 
 import numpy as np
 from scipy.linalg import solve_toeplitz
 from scipy.signal import lfilter
 
 from velum_engine.audio.settings import SAMPLE_RATE, AudioSettings
+from velum_engine.models import KNNVC_REPO_DIR, knnvc_targets, torch_home, torch_hub_dir
 
 # McAdams: ramki 20 ms z zakładką 50%, LPC rzędu 20, kąt bieguna φ zamieniany na φ^α.
 FRAME = SAMPLE_RATE * 20 // 1000
 HOP = FRAME // 2
 LPC_ORDER = 20
 ALPHA_RANGE = (0.75, 0.90)
+
+# kNN-VC: liczba najbliższych cech głosu docelowego uśrednianych dla każdej ramki WavLM
+# i najkrótszy sygnał, który przyjmuje WavLM (400 próbek), z zapasem.
+KNNVC_TOPK = 4
+KNNVC_MIN_SAMPLES = SAMPLE_RATE // 10
 
 
 class VoiceConverter(Protocol):
@@ -86,8 +94,98 @@ class McAdamsConverter:
         return out[HOP : HOP + n].astype(np.float32)
 
 
+def _load_knnvc(settings: AudioSettings) -> Any:
+    """Wczytuje kNN-VC z kopii repozytorium i wag w ``models_dir/torch`` (bez sieci)."""
+    import torch
+
+    with torch_hub_dir(settings.models_dir):
+        return torch.hub.load(
+            str(torch_home(settings.models_dir) / KNNVC_REPO_DIR),
+            "knn_vc",
+            source="local",
+            pretrained=True,
+            prematched=True,
+            device=settings.device,
+        )
+
+
+class KnnVcConverter:
+    """kNN-VC: cechy WavLM zamieniane na średnią z ``topk`` najbliższych cech głosu docelowego.
+
+    Głos docelowy dla mówcy jest losowany z puli ``knnvc_targets`` (``secrets.SystemRandom``)
+    przy pierwszym ``convert`` i trzymany do końca życia konwertera, czyli renderu. Mówcy dostają
+    różne głosy, dopóki starcza puli. Przedział jest przetwarzany w całości (renderer dzieli
+    długie przedziały na kawałki do 30 s).
+    """
+
+    def __init__(
+        self,
+        settings: AudioSettings,
+        model: Any | None = None,
+        rng: random.Random | None = None,
+    ) -> None:
+        self._settings = settings
+        # Parametr ``model`` pozwala testom podstawić atrapę zamiast ładować WavLM i HiFi-GAN.
+        self._model = model
+        self._rng = rng or secrets.SystemRandom()
+        self._lock = threading.Lock()
+        self._assigned: dict[str, Path] = {}
+        self._features: dict[Path, Any] = {}
+
+    def _target(self, speaker: str) -> Any:
+        """Cechy głosu docelowego mówcy (wczytywane z dysku przy pierwszym użyciu)."""
+        import torch
+
+        with self._lock:
+            if speaker not in self._assigned:
+                pool = knnvc_targets(self._settings.models_dir)
+                if not pool:
+                    raise FileNotFoundError("Brak głosów docelowych kNN-VC (models fetch)")
+                taken = set(self._assigned.values())
+                free = [path for path in pool if path not in taken] or pool
+                self._assigned[speaker] = self._rng.choice(free)
+            path = self._assigned[speaker]
+            if path not in self._features:
+                self._features[path] = torch.load(path, map_location="cpu", weights_only=True)
+            return self._features[path]
+
+    def convert(self, mono16k: np.ndarray, speaker: str) -> np.ndarray:
+        import torch
+
+        x = np.ascontiguousarray(mono16k, np.float32)
+        n = len(x)
+        if n == 0:
+            return np.zeros(0, np.float32)
+        target = self._target(speaker)
+        with self._lock:
+            if self._model is None:
+                self._model = _load_knnvc(self._settings)
+        padded = np.pad(x, (0, max(0, KNNVC_MIN_SAMPLES - n)))
+        with torch.inference_mode():
+            query = self._model.get_features(torch.from_numpy(padded)[None])
+            # Głośność ustawiamy sami (wejście bywa ciche albo krótsze niż okno pomiaru LUFS).
+            wave = self._model.match(query, target, topk=KNNVC_TOPK, tgt_loudness_db=None)
+        out = np.asarray(wave.detach().cpu().numpy(), np.float32).reshape(-1)
+        out = np.pad(out, (0, max(0, n - len(out))))[:n]
+        return _match_level(out, x)
+
+
+def _match_level(out: np.ndarray, reference: np.ndarray) -> np.ndarray:
+    """Skaluje ``out`` do poziomu RMS ``reference`` (bez przesterowania)."""
+    rms = float(np.sqrt(np.mean(out.astype(np.float64) ** 2)))
+    if rms < 1e-9:
+        return out
+    gain = float(np.sqrt(np.mean(reference.astype(np.float64) ** 2))) / rms
+    peak = float(np.abs(out).max()) * gain
+    if peak > 0.99:
+        gain *= 0.99 / peak
+    return (out * gain).astype(np.float32)
+
+
 def make_converter(settings: AudioSettings) -> VoiceConverter:
     """Konwerter według ``settings.voice_method`` (``knnvc`` albo ``mcadams``)."""
+    if settings.voice_method == "knnvc":
+        return KnnVcConverter(settings)
     if settings.voice_method == "mcadams":
         return McAdamsConverter(settings)
     raise ValueError(f"Nieznana metoda zmiany głosu: {settings.voice_method}")
