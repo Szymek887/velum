@@ -61,6 +61,9 @@ services:
     build:
       context: .
       dockerfile: deploy/backend.Dockerfile
+      args:
+        # Model Whispera wbudowany w obraz; musi zgadzać się z VELUM_WHISPER_MODEL w czasie pracy.
+        VELUM_WHISPER_MODEL: ${VELUM_WHISPER_MODEL:-large-v3-turbo}
     image: velum-backend:dev
     restart: unless-stopped
     environment: *backend-env
