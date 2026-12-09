@@ -122,7 +122,15 @@ def test_operator_lists_profiles(client, db, admin):
     response = client.get("/api/reporters")
 
     assert response.status_code == 200
-    assert response.json() == [{"id": created["id"], "name": "Anna Reporterka", "has_voice": False}]
+    assert response.json() == [
+        {
+            "id": created["id"],
+            "name": "Anna Reporterka",
+            "has_voice": False,
+            "photo_count": 3,
+            "created_at": created["created_at"],
+        }
+    ]
 
 
 def test_delete_profile(client, db, admin):
