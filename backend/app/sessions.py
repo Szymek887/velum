@@ -16,6 +16,8 @@ from app import clock
 COOKIE_NAME = "velum_session"
 IDLE_TIMEOUT = timedelta(minutes=30)
 PARTIAL_TIMEOUT = timedelta(minutes=5)
+# Jak długo pamiętany jest znacznik zdarzenia sesji (np. otwarcie przeglądu zadania).
+MARK_TTL = timedelta(hours=12)
 
 
 class Stage(StrEnum):
@@ -95,6 +97,11 @@ class SessionStore:
         pipe.expire(_user_key(session.user_id), int(IDLE_TIMEOUT.total_seconds()))
         pipe.execute()
         return SessionData(session.user_id, session.stage, session.created_at, now)
+
+    def first_time(self, token: str, marker: str) -> bool:
+        """``True`` tylko przy pierwszym wywołaniu z danym znacznikiem w tej sesji."""
+        key = f"session_mark:{_digest(token)}:{marker}"
+        return bool(self._redis.set(key, 1, nx=True, ex=int(MARK_TTL.total_seconds())))
 
     def destroy(self, token: str) -> None:
         digest = _digest(token)
