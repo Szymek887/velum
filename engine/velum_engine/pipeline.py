@@ -341,8 +341,10 @@ def _render(inp, out, info, tracks, style, preset, report, job: _AudioJob | None
             report(index)
     if out_video is not None:
         out.mux(out_video.encode())
-    if job is not None and job.tail_start is not None:
-        total = len(pending) or 1
-        while pending:
-            out.mux(pending.popleft())
-            job.progress(job.tail_start + (1 - job.tail_start) * (1 - len(pending) / total) * 0.99)
+    # Reszta zakodowanego dźwięku zawsze trafia do pliku; postęp tylko, gdy ma swoje pasmo.
+    total = len(pending) or 1
+    while pending:
+        out.mux(pending.popleft())
+        if job is not None and job.tail_start is not None:
+            tail = job.tail_start
+            job.progress(tail + (1 - tail) * (1 - len(pending) / total) * 0.99)

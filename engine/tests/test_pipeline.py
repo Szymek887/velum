@@ -533,6 +533,10 @@ def test_edited_audio_is_interleaved_with_video(tmp_path):
     last_video = max(i for i, kind in enumerate(order) if kind == "video")
     audio_before_last_video = sum(1 for kind in order[:last_video] if kind == "audio")
     assert audio_before_last_video > 0.8 * order.count("audio")
+    # Ostatnie pakiety dźwięku nie mogą zostać po obrazie (np. zgubione albo doklejone).
+    assert sum(1 for kind in order[last_video:] if kind == "audio") <= 3
+    # Komplet pakietów: 10 s dźwięku to ~469 ramek AAC po 1024 próbki.
+    assert order.count("audio") >= 10 * 48_000 // 1024 - 2
 
 
 def test_conversion_reports_growing_progress_before_video_is_encoded(tmp_path):
@@ -567,3 +571,33 @@ def test_conversion_reports_growing_progress_before_video_is_encoded(tmp_path):
     assert all(0 < a < b <= 0.2 for a, b in zip(seen[-1], seen[-1][1:], strict=False))
     assert values == sorted(values) and values[-1] == 1.0
     assert any(0.2 < v < 1.0 for v in values)
+
+
+@pytest.mark.parametrize("converted", [True, False])
+def test_video_with_edited_audio_keeps_every_sample(tmp_path, converted):
+    src = _media(tone_hz=300, frames=75)
+    original, rate = _decode_source(src)
+    segments = _segments(
+        ("S2", False, 0, 500, [(1000, 1500)])
+        if converted
+        else ("S1", True, 0, 3000, [(1000, 1500)])
+    )
+
+    dst, _ = _render_audio(src, tmp_path, segments)
+
+    samples, _ = _decode(dst)
+    assert abs(samples.shape[1] - original.shape[1]) <= 1024
+    _, _, _, _, duration = _audio_info(dst)
+    assert duration == pytest.approx(original.shape[1] / rate, abs=1024 / rate)
+    # Koniec nagrania (ostatnie 100 ms) nadal zawiera ton, nie ciszę po obciętym dźwięku.
+    assert np.abs(samples[0, -int(0.1 * rate) :]).max() > 0.05
+
+
+def _decode_source(src) -> tuple[np.ndarray, int]:
+    src.seek(0)
+    with av.open(src) as c:
+        stream = c.streams.audio[0]
+        samples = np.concatenate([f.to_ndarray() for f in c.decode(stream)], axis=1)
+        rate = stream.codec_context.sample_rate
+    src.seek(0)
+    return samples, rate
