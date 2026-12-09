@@ -1,5 +1,6 @@
 import io
 
+import numpy as np
 import pytest
 from sqlalchemy import select
 
@@ -8,7 +9,7 @@ from app.api.jobs import get_render_enqueue
 from app.models import AuditLog, Job, JobStatus, ResultFile, Role
 from app.vault.service import get_vault
 from tests.factories import log_in, make_job, make_user
-from velum_engine.contract import AnalysisResult
+from velum_engine.contract import AnalysisResult, SpeechSegment, Word
 from velum_engine.media import probe
 from velum_engine.testing import make_media
 
@@ -32,7 +33,7 @@ def redaktor(db):
     return make_user(db, login="redaktor", role=Role.REDAKTOR)
 
 
-def _reviewable(db, owner) -> Job:
+def _reviewable(db, owner, *, segments=(), **overrides) -> Job:
     buf = io.BytesIO()
     make_media(buf)
     buf.seek(0)
@@ -44,11 +45,12 @@ def _reviewable(db, owner) -> Job:
         attempt=1,
         media=info.to_json(),
         source="wywiad_rynek_0312.mp4",
+        **overrides,
     )
     vault = get_vault(db)
     vault.create(job)
     vault.write_original(job.id, buf)
-    analysis_store.save_result(db, vault, job.id, AnalysisResult())
+    analysis_store.save_result(db, vault, job.id, AnalysisResult(segments=list(segments)))
     db.commit()
     return job
 
@@ -115,9 +117,88 @@ def test_reject_produces_no_result(client, db, operator, redaktor, rendered):
     assert client.get(f"/api/jobs/{job.id}/result").status_code == 404
 
 
+class SilentVoice:
+    def convert(self, mono16k, speaker):
+        return np.zeros_like(mono16k)
+
+
 def _render(client, db, job):
     assert client.post(f"/api/jobs/{job.id}/approve").status_code == 200
-    processing.run_render(db, get_vault(db), job.id, 2)
+    processing.run_render(db, get_vault(db), job.id, 2, voice=lambda settings: SilentVoice())
+
+
+def _pesel() -> SpeechSegment:
+    text = "mój PESEL to 850 312 044 17 dziękuję".split()
+    words = [
+        Word(w, i * 100, (i + 1) * 100, is_pii=3 <= i <= 6, redacted=3 <= i <= 6)
+        for i, w in enumerate(text)
+    ]
+    return SpeechSegment("SPEAKER_00", False, 0, 800, words)
+
+
+def test_subtitles_download_marks_redactions(client, db, operator, redaktor, rendered):
+    job = _reviewable(db, operator, segments=[_pesel()])
+    assert log_in(client, "redaktor").status_code == 200
+    _render(client, db, job)
+    assert log_in(client, "operator").status_code == 200
+
+    srt = client.get(f"/api/jobs/{job.id}/result/subtitles?format=srt")
+    txt = client.get(f"/api/jobs/{job.id}/result/subtitles", params={"format": "txt"})
+
+    assert srt.status_code == 200 and txt.status_code == 200
+    assert "Mówca 1: mój PESEL to [usunięto] dziękuję" in srt.text
+    assert "00:00:00,000 --> " in srt.text
+    assert txt.text == "Mówca 1: mój PESEL to [usunięto] dziękuję\n"
+    assert "850" not in srt.text + txt.text
+    assert "wywiad_rynek_0312_anon_20261205.srt" in srt.headers["content-disposition"]
+    assert "wywiad_rynek_0312_anon_20261205.txt" in txt.headers["content-disposition"]
+    downloaded = _audit(db, "result.subtitles_downloaded")
+    assert [(e.object_id, e.user_id) for e in downloaded] == [(str(job.id), operator.id)] * 2
+    assert [e.details for e in downloaded] == [{"format": "srt"}, {"format": "txt"}]
+
+
+def test_subtitles_require_result_permission(client, db, operator, redaktor, rendered):
+    job = _reviewable(db, operator, segments=[_pesel()])
+    assert log_in(client, "redaktor").status_code == 200
+    _render(client, db, job)
+    make_user(db, login="inny", role=Role.OPERATOR)
+    assert log_in(client, "inny").status_code == 200
+
+    response = client.get(f"/api/jobs/{job.id}/result/subtitles?format=srt")
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Nie znaleziono zadania"
+    assert _audit(db, "result.subtitles_downloaded") == []
+
+
+def test_subtitles_not_found_for_job_without_speech(client, db, operator, redaktor, rendered):
+    job = _reviewable(db, operator, categories=["twarze"])
+    assert log_in(client, "redaktor").status_code == 200
+    _render(client, db, job)
+
+    response = client.get(f"/api/jobs/{job.id}/result/subtitles?format=srt")
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Zadanie bez napisów"
+
+
+def test_subtitles_not_ready_before_render(client, db, operator, rendered):
+    job = _reviewable(db, operator, segments=[_pesel()])
+    assert log_in(client, "operator").status_code == 200
+
+    response = client.get(f"/api/jobs/{job.id}/result/subtitles?format=srt")
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Wynik nie jest gotowy"
+
+
+def test_subtitles_unknown_format_rejected(client, db, operator, redaktor, rendered):
+    job = _reviewable(db, operator, segments=[_pesel()])
+    assert log_in(client, "redaktor").status_code == 200
+    _render(client, db, job)
+
+    assert client.get(f"/api/jobs/{job.id}/result/subtitles?format=vtt").status_code == 422
+    assert client.get(f"/api/jobs/{job.id}/result/subtitles").status_code == 422
 
 
 def test_result_download_name(client, db, operator, redaktor, rendered, frozen_clock):
@@ -155,7 +236,10 @@ def test_delete_result(client, db, operator, redaktor, rendered):
     job = _reviewable(db, operator)
     assert log_in(client, "redaktor").status_code == 200
     _render(client, db, job)
-    path = get_vault(db).root / db.get(ResultFile, job.id).path
+    result = db.get(ResultFile, job.id)
+    path = get_vault(db).root / result.path
+    srt = get_vault(db).root / result.subtitles_path
+    assert srt.is_file() and srt.with_suffix(".txt").is_file()
 
     response = client.delete(f"/api/jobs/{job.id}/result")
 
@@ -163,6 +247,8 @@ def test_delete_result(client, db, operator, redaktor, rendered):
     db.expire_all()
     assert db.get(ResultFile, job.id) is None
     assert not path.exists()
+    assert not srt.exists() and not srt.with_suffix(".txt").exists()
+    assert client.get(f"/api/jobs/{job.id}/result/subtitles?format=srt").status_code == 404
     # Katalog wyników zadania znika w całości, razem z katalogiem próby.
     assert not path.parent.parent.exists()
     assert db.get(Job, job.id) is not None
