@@ -99,6 +99,22 @@ Treść żądania może mieć najwyżej ok. 70 MB (10 zdjęć po 5 MB). Backend 
 
 Lista profili to `GET /api/reporters`, a usunięcie `DELETE /api/reporters/{id}`. Identyfikatory profili podaje się przy tworzeniu zadania w polu `reporter_ids`; twarz reportera nie jest wtedy maskowana. Plik MP3 można powiązać tylko z profilem, który ma próbkę głosu.
 
+### Interfejs
+
+Interfejs działa pod https://localhost (Chrome, Edge, Firefox; ekran od 1366 px szerokości). Jest w całości po polsku i spełnia WCAG 2.1 AA: każdą czynność da się wykonać klawiaturą.
+
+- **Pierwsze logowanie:** login i hasło tymczasowe (od administratora albo z `app.cli create-admin`), potem zmiana hasła (12–128 znaków) i konfiguracja 2FA: kod QR albo klucz do przepisania w aplikacji uwierzytelniającej. Kolejne logowania: hasło i kod jednorazowy.
+- **Operator:** „Nowe zadanie” (pliki MP4, MOV, MP3 wysyłane porcjami z możliwością wznowienia, kategorie, reporterzy, retencja) i lista zadań z postępem. O końcu przetwarzania informuje komunikat na każdej stronie.
+- **Redaktor:** „Przejrzyj” na liście zadań otwiera widok przeglądu: odtwarzacz z przełącznikiem „Oryginał / Wynik” (klawisze `O` / `W`, spacja, strzałki o klatkę, z `Shift` o sekundę), oś czasu masek, lista obiektów z przełącznikami masek i zakresem czasu, ręczna maska, transkrypcja ze słowami do wycięcia albo przywrócenia oraz „Odrzuć” i „Zatwierdź i eksportuj”. Wynik pobiera się z listy zadań.
+- **Administrator:** konta (hasło tymczasowe pokazywane raz), retencja, profile reporterów, dziennik audytu.
+- **IOD:** tylko dziennik audytu.
+
+### Podglądy przeglądu
+
+Analiza tworzy podgląd oryginału, a każda seria korekt redaktora (po 3 s bez kolejnych zmian) odświeża podgląd wyniku. Podglądy mają najwyżej 1280 px dłuższego boku (H.264 i AAC), leżą w sejfie zaszyfrowane jak oryginał, podlegają tej samej retencji i nie trafiają do pamięci podręcznej przeglądarki. Dopóki podgląd wyniku się odświeża, odtwarzacz dorysowuje maski na oryginale. Uzasadnienie: `docs/decyzje/0001-podglad-przegladu.md`.
+
+Ręczną maskę worker śledzi od wskazanej klatki do przodu (VitTrack, `docs/decyzje/0002-sledzenie-recznej-maski.md`). Zadania nie da się zatwierdzić, dopóki śledzenie trwa.
+
 ### Aktualizacja z wersji M1
 
 Wersja M1 używała zmiennej `VELUM_SECRET_KEY`, której już nie ma; zmienił się też format zaszyfrowanych sekretów 2FA. Środowisko z M1 trzeba wyczyścić (`docker compose down -v`), wygenerować `secrets/master.key` jak wyżej i uruchomić system ponownie. Zmienną `VELUM_SECRET_KEY` można usunąć z `.env`.
@@ -143,6 +159,7 @@ npm ci
 npm run dev                   # serwer deweloperski
 npm test                      # testy
 npm run lint
+npm run e2e                   # testy całego procesu na działającym stosie (frontend/e2e/README.md)
 ```
 
 ## Struktura repozytorium
@@ -155,6 +172,7 @@ npm run lint
 | `deploy/` | Dockerfile'e i konfiguracja Caddy (reverse proxy z TLS) |
 | `secrets/` | klucz główny (tworzony lokalnie, poza repozytorium) |
 | `docs/plans/` | roadmapa i plany kamieni milowych |
+| `docs/decyzje/` | zapisy decyzji projektowych i odstępstw od specyfikacji |
 
 ## Zasady pracy
 
