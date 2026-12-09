@@ -1,0 +1,64 @@
+/*
+ * System wizualny Velum (plan M6, „Kierunek wizualny”).
+ * Motyw: pasek zaczernienia – maska to zawsze pełny, nieprzezroczysty blok.
+ * Kontrasty par kolorów są policzone w planie; zmiana wartości wymaga ponownego sprawdzenia.
+ */
+:root {
+  /* Kolory bazowe */
+  --papier: #eef1f4; /* tło aplikacji */
+  --karta: #ffffff; /* panele i formularze */
+  --tusz: #18212e; /* tekst; 14,3:1 na Papierze */
+  --tusz-2: #4a5563; /* tekst drugorzędny; 7,6:1 na Karcie, 6,7:1 na Papierze */
+  --linia: #c6cdd5; /* obramowania dekoracyjne */
+  --linia-mocna: #6b7685; /* obramowania pól (WCAG 1.4.11: 4,6:1 na Karcie) */
+  --stol: #2b3138; /* tło odtwarzacza i osi czasu */
+  --stol-2: #3a414a; /* wiersze i podziałki na Stole */
+  --stol-tekst: #e6eaee; /* tekst na Stole; 10,9:1 */
+  --prusy: #1f4e8c; /* akcje główne, odnośniki, fokus na jasnym tle; z bielą 8,3:1 */
+  --prusy-ciemny: #173b6a;
+  --prusy-jasny: #e3ebf6; /* tło zaznaczenia */
+  --sygnal: #f2b705; /* maska; tylko jako wypełnienie z Tuszem (8,9:1) i fokus na Stole */
+
+  /* Stany */
+  --blad: #a4231c; /* tekst błędu; 7,4:1 na Karcie */
+  --blad-tlo: #fbeceb;
+  --sukces: #1d6b45; /* 6,5:1 na Karcie */
+  --sukces-tlo: #e6f3ec;
+  --uwaga: #8a4b00; /* „do sprawdzenia”; 6,8:1 na Karcie */
+  --uwaga-tlo: #fdf0dc;
+
+  /* Kategorie na Stole (5,2–6,4:1 z tłem Stołu) */
+  --kat-twarz: #7fb2f0;
+  --kat-tekst: #f0a35e;
+  --kat-recznie: #c9a6f2;
+  --kat-glos: #a9b3be;
+  --kat-wyciete: #ff7a70;
+  --reporter: #4cc38a;
+
+  /* Typografia: skala 1,25 */
+  --font: 'Atkinson Hyperlegible Next', system-ui, sans-serif;
+  --font-mono: 'Atkinson Hyperlegible Mono', ui-monospace, monospace;
+  --t-14: 0.875rem;
+  --t-16: 1rem;
+  --t-20: 1.25rem;
+  --t-25: 1.5625rem;
+  --t-31: 1.9375rem;
+
+  /* Odstępy (siatka 4 px) */
+  --s-1: 0.25rem;
+  --s-2: 0.5rem;
+  --s-3: 0.75rem;
+  --s-4: 1rem;
+  --s-5: 1.5rem;
+  --s-6: 2rem;
+  --s-7: 3rem;
+
+  /* Zaokrąglenia: pola i przyciski lekko, maski i znak – wcale */
+  --r-pole: 4px;
+  --r-panel: 6px;
+
+  --fokus: 0 0 0 3px var(--prusy);
+  --cien-okna: 0 12px 40px rgb(24 33 46 / 0.28);
+  --szerokosc-formularza: 72ch;
+  --wysokosc-paska: 3.5rem;
+}
