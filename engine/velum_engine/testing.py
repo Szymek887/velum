@@ -44,8 +44,10 @@ def make_media(
     audio_streams: int = 1,
     video_streams: int = 1,
     pattern: Callable[[int], np.ndarray] | None = None,
+    tone_hz: float = 440,
 ) -> None:
-    """Zapisuje materiał testowy; ``pts`` (w ms) pozwala zbudować zmienną liczbę klatek/s."""
+    """Zapisuje materiał testowy; ``pts`` (w ms) pozwala zbudować zmienną liczbę klatek/s,
+    a ``tone_hz`` to częstotliwość sinusa w ścieżce dźwiękowej."""
     pattern = pattern or default_pattern(width, height)
     duration_s = (pts[-1] / 1000 + 1 / fps) if pts else frames / fps
     with av.open(dst, "w", format=fmt) as out:
@@ -91,7 +93,7 @@ def make_media(
             t = 0
             while t < samples:
                 n = min(AUDIO_FRAME, samples - t)
-                tone = 0.1 * np.sin(2 * np.pi * 440 * (np.arange(t, t + n) / AUDIO_RATE))
+                tone = 0.1 * np.sin(2 * np.pi * tone_hz * (np.arange(t, t + n) / AUDIO_RATE))
                 planes = np.stack([tone, tone]).astype(np.float32)
                 frame = av.AudioFrame.from_ndarray(planes, format="fltp", layout="stereo")
                 frame.sample_rate, frame.pts = AUDIO_RATE, t
