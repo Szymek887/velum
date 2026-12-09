@@ -280,6 +280,7 @@ def test_corrections_counted_and_audited_without_text(db, editor, job, queued):
     stored = db.get(Job, job.id)
     assert stored.corrections == 2
     assert stored.preview_version == 2
+    assert editor.get(f"/api/jobs/{job.id}/review").json()["corrections"] == 2
     assert [args[1] for args in queued["preview"]] == [1, 2]
     entries = _audit(db)
     assert [e.details["kind"] for e in entries] == ["track_disabled", "word_restored"]

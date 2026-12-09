@@ -106,6 +106,8 @@ class ReviewOut(BaseModel):
     segments: list[SegmentOut]
     preview: PreviewOut
     can_edit: bool
+    # Liczba korekt redaktora: podawana w potwierdzeniu zatwierdzenia.
+    corrections: int
 
 
 class BoxesOut(BaseModel):
@@ -203,6 +205,7 @@ def read_review(
         segments=segments,
         preview=preview_out(job),
         can_edit=can_edit(user, job),
+        corrections=job.corrections,
     )
 
 
