@@ -249,11 +249,14 @@ def decode_audio(source: BinaryIO) -> DecodedAudio | None:
             chunks.extend(f.to_ndarray() for f in resampler.resample(frame))
         chunks.extend(f.to_ndarray() for f in resampler.resample(None))
         channels = len(context.layout.channels)
+        # ``fltp`` daje już ``float32``: bez drugiej kopii całego dźwięku, a lista ramek
+        # znika od razu (szczyt pamięci przy długim nagraniu).
         samples = (
-            np.concatenate(chunks, axis=1).astype(np.float32)
+            np.concatenate(chunks, axis=1).astype(np.float32, copy=False)
             if chunks
             else np.zeros((channels, 0), np.float32)
         )
+        del chunks
         bit_rate = stream.bit_rate or context.bit_rate or DEFAULT_BIT_RATE
         return DecodedAudio(samples, context.sample_rate, layout, bit_rate, lead or 0)
 
