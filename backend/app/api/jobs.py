@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app import audit, jobs, processing
+from app import audit, jobs, processing, review
 from app.audit import Action
 from app.config import get_settings
 from app.db import get_db
@@ -373,6 +373,10 @@ def _review(db: Session, job_id: uuid.UUID, user: User, request: Request, approv
     job = _locked_job(db, job_id)
     try:
         if approve:
+            # Ręczna maska w trakcie śledzenia nie ma jeszcze pełnego zakresu (WF-25).
+            if review.tracking_pending(db, job.id):
+                db.rollback()
+                raise HTTPException(status.HTTP_409_CONFLICT, review.TRACKING_PENDING)
             jobs.approve(job)
             # Nowy numer próby unieważnia ewentualne starsze zlecenia renderu, a render
             # zaczyna od pierwszej próby swojego etapu.

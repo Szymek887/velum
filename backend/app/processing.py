@@ -76,6 +76,22 @@ def enqueue_render(job_id: uuid.UUID, attempt: int) -> None:
     celery_app.send_task("velum.jobs.render", args=[str(job_id), attempt])
 
 
+# Opóźnienie renderu podglądu po korekcie: seria szybkich korekt daje jeden render.
+PREVIEW_DEBOUNCE_S = 3
+
+
+def enqueue_tracking(job_id: uuid.UUID, track_id: int, requested_at: str) -> None:
+    """Śledzenie ręcznej maski albo wydłużonego zakresu (WF-25)."""
+    celery_app.send_task("velum.jobs.track", args=[str(job_id), track_id, requested_at])
+
+
+def enqueue_preview(job_id: uuid.UUID, version: int) -> None:
+    """Render podglądu wyniku w wersji ``version`` (po analizie albo po korekcie)."""
+    celery_app.send_task(
+        "velum.jobs.preview", args=[str(job_id), version], countdown=PREVIEW_DEBOUNCE_S
+    )
+
+
 def _locked(query):
     # Obiekt z mapy tożsamości sesji ma wartości sprzed blokady (sesje workera nie wygaszają
     # obiektów przy commit). Bez odświeżenia numer próby zmieniony przez watchdog byłby

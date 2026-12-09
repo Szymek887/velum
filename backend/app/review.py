@@ -11,10 +11,18 @@ from dataclasses import dataclass
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import analysis_store
+from app import analysis_store, clock
 from app.models import Job, JobStatus, SpeechSegment, Track, VaultEntry
 from app.vault.service import Vault
-from velum_engine.contract import Box, MediaInfo, TrackCategory
+from velum_engine.contract import (
+    Box,
+    Category,
+    MediaInfo,
+    TrackCategory,
+    TrackingState,
+    TrackSource,
+    Word,
+)
 
 # Zadanie ma wyniki analizy do przejrzenia w tych stanach.
 READABLE = frozenset(
@@ -112,3 +120,170 @@ def boxes_in_window(
         if inside:
             out[row.id] = inside
     return out
+
+
+# --- Korekty redaktora (WF-25) ---------------------------------------------------------
+
+NOT_IN_REVIEW = "Zadanie nie jest już w przeglądzie"
+TRACK_NOT_FOUND = "Nie znaleziono maski"
+WORD_NOT_FOUND = "Nie znaleziono słowa"
+TRACKING_PENDING = "Poczekaj na zakończenie śledzenia ręcznych masek"
+TRACKING_BUSY = "Trwa śledzenie tej maski; poczekaj na jego zakończenie"
+AUTO_NOT_DELETABLE = "Maski wykrytej automatycznie nie można usunąć; można ją wyłączyć"
+RANGE_INVALID = "Zakres maski musi mieścić się w materiale, a początek nie może być po końcu"
+RANGE_DISJOINT = "Nowy zakres musi obejmować co najmniej jedną klatkę obecnej maski"
+BOX_INVALID = "Ramka maski musi mieścić się w kadrze i mieć co najmniej 4 × 4 px"
+# Najmniejszy bok ręcznej maski w pikselach klatki.
+MIN_BOX_SIDE = 4
+
+
+class NotFound(LookupError):
+    pass
+
+
+class Conflict(Exception):
+    pass
+
+
+class Invalid(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
+class Correction:
+    """Opis korekty do dziennika audytu: rodzaj i kategoria, bez treści (WF-43)."""
+
+    kind: str
+    category: str
+    # Zlecić śledzenie ścieżki (ręczna maska albo wydłużony zakres).
+    track_id: int | None = None
+
+
+def lock_for_edit(db: Session, job_id: uuid.UUID) -> Job:
+    """Zadanie zablokowane do korekty (``FOR UPDATE``); tylko w stanie ``do_przegladu``."""
+    query = select(Job).where(Job.id == job_id).with_for_update()
+    job = db.scalars(query.execution_options(populate_existing=True)).one_or_none()
+    if job is None:
+        raise NotFound("Nie znaleziono zadania")
+    if job.status != JobStatus.DO_PRZEGLADU:
+        raise Conflict(NOT_IN_REVIEW)
+    return job
+
+
+def tracking_pending(db: Session, job_id: uuid.UUID) -> bool:
+    query = select(Track.id).where(Track.job_id == job_id, Track.tracking == TrackingState.W_TOKU)
+    return db.scalars(query.limit(1)).first() is not None
+
+
+def track_row(db: Session, job_id: uuid.UUID, track_id: int) -> Track:
+    row = db.get(Track, track_id)
+    if row is None or row.job_id != job_id:
+        raise NotFound(TRACK_NOT_FOUND)
+    return row
+
+
+def set_enabled(row: Track, enabled: bool) -> Correction:
+    row.enabled = enabled
+    # Redaktor sprawdził niepewną ścieżkę i zdecydował.
+    row.needs_review = False
+    kind = "track_enabled" if enabled else "track_disabled"
+    return Correction(kind, row.category.value)
+
+
+def _request_tracking(row: Track, first: int | None, last: int | None, *, hold: bool) -> None:
+    row.tracking = TrackingState.W_TOKU
+    row.tracking_first, row.tracking_last, row.tracking_hold = first, last, hold
+    row.tracking_at = clock.utcnow()
+
+
+def change_range(
+    db: Session, vault: Vault, info: MediaInfo, row: Track, first: int, last: int
+) -> Correction:
+    """Skrócenie przycina ramki; wydłużenie zleca śledzenie do nowych granic, a maska
+    zostaje do granicy także po zgubieniu obiektu (redaktor zażądał tego zakresu)."""
+    if row.tracking == TrackingState.W_TOKU:
+        raise Conflict(TRACKING_BUSY)
+    frame_count = info.frame_count or 0
+    if not 0 <= first <= last < frame_count:
+        raise Invalid(RANGE_INVALID)
+    boxes = analysis_store.track_boxes(vault, row)
+    kept = [b for b in boxes if first <= b.frame <= last]
+    if not kept:
+        raise Invalid(RANGE_DISJOINT)
+    analysis_store.replace_boxes(db, vault, row, kept)
+    extend_back = first if first < kept[0].frame else None
+    extend_forward = last if last > kept[-1].frame else None
+    tracked = extend_back is not None or extend_forward is not None
+    if tracked:
+        _request_tracking(row, extend_back, extend_forward, hold=True)
+    return Correction("track_range", row.category.value, row.id if tracked else None)
+
+
+def add_manual(
+    db: Session,
+    vault: Vault,
+    info: MediaInfo,
+    job_id: uuid.UUID,
+    box: Box,
+    last_frame: int | None,
+) -> tuple[Track, Correction]:
+    """Ręczna maska (WF-25): ramka w klatce, którą worker dalej śledzi do przodu."""
+    frame_count = info.frame_count or 0
+    width, height = info.width or 0, info.height or 0
+    last = frame_count - 1 if last_frame is None else last_frame
+    if not 0 <= box.frame <= last < frame_count:
+        raise Invalid(RANGE_INVALID)
+    if (
+        box.w < MIN_BOX_SIDE
+        or box.h < MIN_BOX_SIDE
+        or box.x < 0
+        or box.y < 0
+        or box.x + box.w > width
+        or box.y + box.h > height
+    ):
+        raise Invalid(BOX_INVALID)
+    row = Track(
+        job_id=job_id,
+        category=TrackCategory.RECZNIE,
+        frames_enc=b"",
+        confidence=1.0,
+        source=TrackSource.REDAKTOR,
+    )
+    db.add(row)
+    db.flush()
+    analysis_store.replace_boxes(db, vault, row, [box])
+    tracked = last > box.frame
+    if tracked:
+        _request_tracking(row, None, last, hold=False)
+    return row, Correction("manual_added", row.category.value, row.id if tracked else None)
+
+
+def delete_manual(db: Session, row: Track) -> Correction:
+    if row.source != TrackSource.REDAKTOR:
+        raise Conflict(AUTO_NOT_DELETABLE)
+    db.delete(row)
+    db.flush()
+    return Correction("manual_removed", row.category.value)
+
+
+def set_word(
+    db: Session, vault: Vault, job_id: uuid.UUID, segment_id: int, index: int, redacted: bool
+) -> tuple[Word, Correction]:
+    row = db.get(SpeechSegment, segment_id)
+    if row is None or row.job_id != job_id:
+        raise NotFound(WORD_NOT_FOUND)
+    words = analysis_store.segment_words(vault, row)
+    if not 0 <= index < len(words):
+        raise NotFound(WORD_NOT_FOUND)
+    words[index].redacted = redacted
+    words[index].edited = True
+    analysis_store.replace_words(db, vault, row, words)
+    kind = "word_redacted" if redacted else "word_restored"
+    return words[index], Correction(kind, Category.GLOS.value)
+
+
+def count_correction(job: Job) -> int:
+    """Liczy korektę (statystyki, WF-40) i unieważnia podgląd wyniku; zwraca nową wersję."""
+    job.corrections += 1
+    job.preview_version += 1
+    return job.preview_version

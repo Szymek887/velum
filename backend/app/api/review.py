@@ -5,23 +5,40 @@ widzą materiałów, bo przegląd zawiera dane osobowe. Otwarcie przeglądu traf
 audytu raz na sesję, a nie przy każdym zapytaniu odtwarzacza.
 """
 
+import logging
 import uuid
+from collections.abc import Callable
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app import analysis_store, audit, review
-from app.api.jobs import JobOut, Viewer, job_out, visible_job
+from app import analysis_store, audit, processing, review
+from app.api.jobs import JobOut, Reviewer, Viewer, job_out, visible_job
 from app.audit import Action
 from app.db import get_db
 from app.deps import client_ip, current_session, get_session_store
-from app.models import Job, JobStatus, Role, User
+from app.models import Job, JobStatus, Role, Track, User
 from app.sessions import SessionData, SessionStore
 from app.vault.service import get_vault
+from velum_engine.contract import Box
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/jobs", tags=["review"])
+
+TrackEnqueue = Callable[[uuid.UUID, int, str], None]
+PreviewEnqueue = Callable[[uuid.UUID, int], None]
+
+
+def get_track_enqueue() -> TrackEnqueue:
+    return processing.enqueue_tracking
+
+
+def get_preview_enqueue() -> PreviewEnqueue:
+    return processing.enqueue_preview
+
 
 DbSession = Annotated[Session, Depends(get_db)]
 Store = Annotated[SessionStore, Depends(get_session_store)]
@@ -205,3 +222,180 @@ def read_boxes(
     return BoxesOut(
         tracks={tid: [[b.frame, b.x, b.y, b.w, b.h] for b in boxes] for tid, boxes in found.items()}
     )
+
+
+# --- Korekty (WF-25): tylko Redaktor, tylko w stanie „do przeglądu” ---------------------
+
+
+class TrackUpdate(BaseModel):
+    enabled: bool | None = None
+    first_frame: int | None = None
+    last_frame: int | None = None
+
+
+class ManualTrackCreate(BaseModel):
+    frame: int = Field(ge=0)
+    x: int
+    y: int
+    w: int
+    h: int
+    last_frame: int | None = Field(default=None, ge=0)
+
+
+class WordUpdate(BaseModel):
+    redacted: bool
+
+
+TrackQueue = Annotated[TrackEnqueue, Depends(get_track_enqueue)]
+PreviewQueue = Annotated[PreviewEnqueue, Depends(get_preview_enqueue)]
+
+
+def _http(error: Exception) -> HTTPException:
+    if isinstance(error, review.NotFound):
+        return HTTPException(status.HTTP_404_NOT_FOUND, str(error))
+    if isinstance(error, review.Conflict):
+        return HTTPException(status.HTTP_409_CONFLICT, str(error))
+    return HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error))
+
+
+CORRECTION_ERRORS = (review.NotFound, review.Conflict, review.Invalid)
+
+
+def _finish(
+    db: Session,
+    job: Job,
+    correction: review.Correction,
+    user: User,
+    request: Request,
+    preview: PreviewEnqueue,
+    tracking: TrackEnqueue,
+) -> None:
+    """Zapisuje korektę z wpisem w audycie, potem zleca podgląd i ewentualne śledzenie."""
+    version = review.count_correction(job)
+    requested_at = None
+    if correction.track_id is not None:
+        row = db.get(Track, correction.track_id)
+        requested_at = row.tracking_at.isoformat()
+    audit.record(
+        db,
+        Action.JOB_CORRECTED,
+        user_id=user.id,
+        ip=client_ip(request),
+        object_type="job",
+        object_id=job.id,
+        details={"kind": correction.kind, "category": correction.category},
+    )
+    db.commit()
+    # Zlecenia po zapisie; gdy kolejka chwilowo nie działa, redaktor ponawia z interfejsu.
+    try:
+        if requested_at is not None:
+            tracking(job.id, correction.track_id, requested_at)
+        preview(job.id, version)
+    except Exception:
+        logger.exception("Nie udało się zlecić śledzenia lub podglądu zadania %s", job.id)
+
+
+def _summary(db: Session, job_id: uuid.UUID, track_id: int) -> TrackOut:
+    summary = next(t for t in review.tracks(db, get_vault(db), job_id) if t.row.id == track_id)
+    return track_out(summary)
+
+
+@router.patch("/{job_id}/tracks/{track_id}")
+def update_track(
+    job_id: uuid.UUID,
+    track_id: int,
+    body: TrackUpdate,
+    request: Request,
+    user: Reviewer,
+    db: DbSession,
+    preview: PreviewQueue,
+    tracking: TrackQueue,
+) -> TrackOut:
+    vault = get_vault(db)
+    try:
+        job = review.lock_for_edit(db, job_id)
+        row = review.track_row(db, job.id, track_id)
+        if body.first_frame is not None or body.last_frame is not None:
+            first = row.first_frame if body.first_frame is None else body.first_frame
+            last = row.last_frame if body.last_frame is None else body.last_frame
+            correction = review.change_range(db, vault, review.media(job), row, first, last)
+            if body.enabled is not None:
+                review.set_enabled(row, body.enabled)
+        elif body.enabled is not None:
+            correction = review.set_enabled(row, body.enabled)
+        else:
+            raise review.Invalid("Brak zmian")
+    except CORRECTION_ERRORS as error:
+        db.rollback()
+        raise _http(error) from None
+    _finish(db, job, correction, user, request, preview, tracking)
+    return _summary(db, job.id, track_id)
+
+
+@router.post("/{job_id}/tracks", status_code=status.HTTP_201_CREATED)
+def add_manual_track(
+    job_id: uuid.UUID,
+    body: ManualTrackCreate,
+    request: Request,
+    user: Reviewer,
+    db: DbSession,
+    preview: PreviewQueue,
+    tracking: TrackQueue,
+) -> TrackOut:
+    vault = get_vault(db)
+    try:
+        job = review.lock_for_edit(db, job_id)
+        box = Box(body.frame, body.x, body.y, body.w, body.h)
+        row, correction = review.add_manual(
+            db, vault, review.media(job), job.id, box, body.last_frame
+        )
+    except CORRECTION_ERRORS as error:
+        db.rollback()
+        raise _http(error) from None
+    track_id = row.id
+    _finish(db, job, correction, user, request, preview, tracking)
+    return _summary(db, job.id, track_id)
+
+
+@router.delete("/{job_id}/tracks/{track_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_manual_track(
+    job_id: uuid.UUID,
+    track_id: int,
+    request: Request,
+    user: Reviewer,
+    db: DbSession,
+    preview: PreviewQueue,
+    tracking: TrackQueue,
+) -> Response:
+    try:
+        job = review.lock_for_edit(db, job_id)
+        correction = review.delete_manual(db, review.track_row(db, job.id, track_id))
+    except CORRECTION_ERRORS as error:
+        db.rollback()
+        raise _http(error) from None
+    _finish(db, job, correction, user, request, preview, tracking)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.patch("/{job_id}/segments/{segment_id}/words/{index}")
+def update_word(
+    job_id: uuid.UUID,
+    segment_id: int,
+    index: int,
+    body: WordUpdate,
+    request: Request,
+    user: Reviewer,
+    db: DbSession,
+    preview: PreviewQueue,
+    tracking: TrackQueue,
+) -> WordOut:
+    try:
+        job = review.lock_for_edit(db, job_id)
+        word, correction = review.set_word(
+            db, get_vault(db), job.id, segment_id, index, body.redacted
+        )
+    except CORRECTION_ERRORS as error:
+        db.rollback()
+        raise _http(error) from None
+    _finish(db, job, correction, user, request, preview, tracking)
+    return WordOut(index=index, **word.__dict__)
