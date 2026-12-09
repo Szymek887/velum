@@ -84,9 +84,10 @@ def mark_pii(segments: list[SpeechSegment], settings: AudioSettings) -> None:
 
 def redacted_spans(segments: list[SpeechSegment], pad_ms: int) -> list[tuple[int, int]]:
     """Przedziały (ms) do wycięcia: słowa oznaczone ``redacted`` poszerzone o ``pad_ms`` z obu
-    stron i złączone, gdy się stykają albo nakładają."""
+    stron w granicach ich segmentu (żeby nie sięgać w mowę sąsiada) i złączone, gdy się stykają
+    albo nakładają."""
     ranges = sorted(
-        (max(0, w.start_ms - pad_ms), w.end_ms + pad_ms)
+        (max(segment.start_ms, w.start_ms - pad_ms), min(segment.end_ms, w.end_ms + pad_ms))
         for segment in segments
         for w in segment.words
         if w.redacted

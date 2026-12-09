@@ -118,3 +118,24 @@ def test_unsure_threshold_is_exclusive_and_missing_probability_is_sure():
     mark_pii([segment], SETTINGS)
 
     assert _redacted(segment) == ["b"]
+
+
+def test_redacted_spans_stay_within_their_segment():
+    reporter = SpeechSegment("S1", True, 0, 1000, [Word("ok", 900, 1000)])
+    bystander = SpeechSegment(
+        "S2",
+        False,
+        1000,
+        2000,
+        [Word("a", 1010, 1200, redacted=True), Word("b", 1900, 1990, redacted=True)],
+    )
+
+    assert redacted_spans([reporter, bystander], 40) == [(1000, 1240), (1860, 2000)]
+
+
+def test_unsure_word_of_unknown_speaker_is_redacted():
+    segment = _segment("to jest", speaker="nieznany", probs=[0.9, 0.1])
+
+    mark_pii([segment], SETTINGS)
+
+    assert _redacted(segment) == ["jest"]
