@@ -13,6 +13,7 @@ Wersje pochodzą z `uv.lock`, a licencje bibliotek z metadanych pakietów. Licen
 | PP-OCRv6 (detekcja i rozpoznawanie tekstu), klasyfikator kierunku PP-OCR | tekst w kadrze | PaddleOCR, w pakiecie `rapidocr` | Apache-2.0 | bez ograniczeń |
 | `pl_core_news_sm` 3.8.0 | imiona i nazwiska w tekście polskim | spaCy | GPL-3.0 | ok przy dostarczeniu kodu systemu na GPL albo wymiana modelu |
 | `en_core_web_sm` 3.8.0 | imiona i nazwiska w tekście angielskim | spaCy | MIT | bez ograniczeń |
+| VitTrack (`object_tracking_vittrack_2023sep.onnx`) | śledzenie ręcznej maski redaktora | OpenCV Zoo | Apache-2.0 | bez ograniczeń |
 
 ## Biblioteki silnika (`engine`)
 
