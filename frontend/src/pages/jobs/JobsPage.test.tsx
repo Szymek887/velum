@@ -117,12 +117,12 @@ describe('JobsPage', () => {
     const { user } = renderJobs(redaktor)
 
     await user.click(await screen.findByRole('button', { name: 'Usuń wynik wywiad_rynek_0312.mp4' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Usunąć wynik?' })
+    const dialog = await screen.findByRole('alertdialog', { name: 'Usunąć wynik?' })
     await user.click(within(dialog).getByRole('button', { name: 'Anuluj' }))
     expect(deleted).toBe(false)
 
     await user.click(screen.getByRole('button', { name: 'Usuń wynik wywiad_rynek_0312.mp4' }))
-    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Usuń wynik' }))
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Usuń wynik' }))
 
     expect(await screen.findByText('Usunięto wynik')).toBeInTheDocument()
     expect(deleted).toBe(true)

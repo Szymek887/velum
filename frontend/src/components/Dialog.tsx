@@ -9,7 +9,7 @@ interface DialogProps {
   children?: ReactNode
   /** Przyciski na dole okna; pierwszy fokus dostaje pierwszy element do obsługi w oknie. */
   footer?: ReactNode
-  /** Okno ostrzegające (np. odrzucenie zadania): czerwony pasek u góry. */
+  /** Okno ostrzegające (np. odrzucenie zadania): czerwony pasek u góry i rola `alertdialog`. */
   tone?: 'default' | 'danger'
 }
 
@@ -21,6 +21,7 @@ export function Dialog({ open, onOpenChange, title, description, children, foote
         <RadixDialog.Overlay className="dialog-overlay" />
         <RadixDialog.Content
           className={`dialog dialog-${tone}`}
+          role={tone === 'danger' ? 'alertdialog' : 'dialog'}
           {...(description ? {} : { 'aria-describedby': undefined })}
         >
           <RadixDialog.Title className="dialog-title">{title}</RadixDialog.Title>
