@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response,
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app import analysis_store, audit, processing, review
+from app import analysis_store, audit, previews, review, tracking
 from app.api.jobs import JobOut, Reviewer, Viewer, job_out, visible_job
 from app.audit import Action
 from app.db import get_db
@@ -33,11 +33,11 @@ PreviewEnqueue = Callable[[uuid.UUID, int], None]
 
 
 def get_track_enqueue() -> TrackEnqueue:
-    return processing.enqueue_tracking
+    return tracking.enqueue_tracking
 
 
 def get_preview_enqueue() -> PreviewEnqueue:
-    return processing.enqueue_preview
+    return previews.enqueue_preview
 
 
 DbSession = Annotated[Session, Depends(get_db)]
