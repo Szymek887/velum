@@ -17,7 +17,9 @@ WORKDIR /srv/velum
 COPY pyproject.toml uv.lock .python-version ./
 COPY backend/pyproject.toml backend/
 COPY engine/pyproject.toml engine/
-RUN uv sync --frozen --no-dev --package velum-backend --no-install-workspace
+# Pamięć podręczna uv tylko w czasie budowy (BuildKit), nie w warstwie obrazu.
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --frozen --no-dev --package velum-backend --no-install-workspace
 
 # Gotowe modele (twarze, tablice, mowa) wbudowane w obraz przed kodem aplikacji, więc zmiana
 # kodu nie pobiera ich ponownie. Skrypt korzysta tylko z bibliotek zainstalowanych powyżej.
@@ -38,7 +40,8 @@ ENV HF_HUB_OFFLINE=1 \
 
 COPY engine engine
 COPY backend backend
-RUN uv sync --frozen --no-dev --package velum-backend
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --frozen --no-dev --package velum-backend
 
 # Użytkownik velum ma zapisywalny HOME (pamięci podręczne bibliotek). Katalog danych należy
 # do niego; pusty wolumen dziedziczy właściciela z obrazu.
