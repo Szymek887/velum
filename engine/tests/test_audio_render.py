@@ -228,3 +228,36 @@ def test_beep_is_applied_after_conversion():
     edit = AudioEdit(((1000, 1500),), (("S2", 500, 2000),), AudioRedaction.BIP)
     out = apply(_tone(300, 3), RATE, edit, InvertingConverter(), SETTINGS)
     assert _dominant_hz(out[0, _ms(1010) : _ms(1490)]) == pytest.approx(1000, abs=20)
+
+
+def test_progress_grows_strictly_during_conversion():
+    values: list[float] = []
+    edit = AudioEdit(
+        (), (("S2", 0, 1000), ("S3", 1500, 2000), ("S2", 2500, 4000)), AudioRedaction.BIP
+    )
+
+    apply(_tone(300, 5), RATE, edit, InvertingConverter(), SETTINGS, values.append)
+
+    assert len(values) == 3
+    assert all(a < b for a, b in zip(values, values[1:], strict=False))
+    assert values[0] > 0 and values[-1] == pytest.approx(1.0)
+
+
+def test_long_interval_is_converted_in_chunks_with_progress():
+    rate = 8_000
+    lengths: list[int] = []
+    values: list[float] = []
+
+    class Spy:
+        def convert(self, mono16k, speaker):
+            lengths.append(len(mono16k))
+            return mono16k
+
+    samples = _tone(300, 70, 1, rate)
+    edit = AudioEdit((), (("S2", 0, 70_000),), AudioRedaction.BIP)
+
+    out = apply(samples, rate, edit, Spy(), SETTINGS, values.append)
+
+    assert len(lengths) == 3 and max(lengths) <= 30 * 16_000 + 2
+    assert all(a < b for a, b in zip(values, values[1:], strict=False)) and len(values) == 3
+    assert out.shape == samples.shape

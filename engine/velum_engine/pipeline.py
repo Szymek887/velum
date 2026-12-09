@@ -160,6 +160,8 @@ def _masked(
 
 # Udział obrazu w postępie renderu, gdy dźwięk jest przetwarzany (reszta to dźwięk).
 VIDEO_SHARE = 0.8
+# Gdy trzeba zmieniać głos (długo i bez obrazu), konwersja ma własny początek skali postępu.
+VOICE_SHARE = 0.2
 
 
 @dataclass
@@ -169,6 +171,11 @@ class _AudioJob:
     codec: AudioCodec
     audio: audio_render.DecodedAudio
     progress: Progress
+    # Fragment skali postępu zajmowany przez obraz i początek skali dla reszty dźwięku
+    # (``None``: obraz sięga końca skali, a po nim nie ma już czego raportować).
+    video_start: float = 0.0
+    video_share: float = VIDEO_SHARE
+    tail_start: float | None = VIDEO_SHARE
 
 
 def _scaled(progress: Progress, start: float, share: float) -> Progress:
@@ -201,13 +208,26 @@ def _audio_job(
     if audio is None:
         return None
     converter = voice() if edit.converted and voice else None
-    # Bez obrazu (MP3) zmiana głosu to pierwsze 80% postępu; z obrazem postęp obrazu jeszcze
-    # nie ruszył, więc zgłaszamy tylko 0 (znak życia bez cofania postępu).
-    share = 0.0 if info.video_codec != VideoCodec.BRAK else VIDEO_SHARE
+    # Postęp rośnie tylko: z obrazem i zmianą głosu konwersja (długa, z licznymi znakami
+    # życia) zajmuje 0-20%, a obraz resztę; bez zmiany głosu obraz ma 0-80%, a dźwięk 80-100%;
+    # bez obrazu (MP3) konwersja to 0-80%, a zapis 80-100%.
+    has_video = info.video_codec != VideoCodec.BRAK
+    if not has_video:
+        convert_start, convert_share, job_bands = 0.0, VIDEO_SHARE, (0.0, 0.0, VIDEO_SHARE)
+    elif edit.converted:
+        convert_start, convert_share = 0.0, VOICE_SHARE
+        job_bands = (VOICE_SHARE, 1 - VOICE_SHARE, None)
+    else:
+        convert_start, convert_share, job_bands = 0.0, 0.0, (0.0, VIDEO_SHARE, VIDEO_SHARE)
     samples = audio_render.apply(
-        audio.samples, audio.rate, edit, converter, settings, _scaled(progress, 0.0, share)
+        audio.samples,
+        audio.rate,
+        edit,
+        converter,
+        settings,
+        _scaled(progress, convert_start, convert_share),
     )
-    return _AudioJob(info.audio_codec, replace(audio, samples=samples), progress)
+    return _AudioJob(info.audio_codec, replace(audio, samples=samples), progress, *job_bands)
 
 
 def render(
@@ -236,7 +256,11 @@ def render(
         source.seek(0)
         job = _audio_job(source, info, progress, segments, audio_redaction, voice, audio_settings)
         source.seek(0)
-        video_progress = _scaled(progress, 0.0, VIDEO_SHARE if job else 1.0)
+        video_progress = (
+            _scaled(progress, job.video_start, job.video_share)
+            if job
+            else _scaled(progress, 0.0, 1.0)
+        )
         report = _reporter(info, video_progress)
         with av.open(source) as inp, av.open(str(part), "w", format=_MUXERS[info.container]) as out:
             _render(inp, out, info, tracks, style, preset, report, job)
@@ -317,8 +341,8 @@ def _render(inp, out, info, tracks, style, preset, report, job: _AudioJob | None
             report(index)
     if out_video is not None:
         out.mux(out_video.encode())
-    if job is not None:
+    if job is not None and job.tail_start is not None:
         total = len(pending) or 1
         while pending:
             out.mux(pending.popleft())
-            job.progress(VIDEO_SHARE + (1 - VIDEO_SHARE) * (1 - len(pending) / total) * 0.99)
+            job.progress(job.tail_start + (1 - job.tail_start) * (1 - len(pending) / total) * 0.99)

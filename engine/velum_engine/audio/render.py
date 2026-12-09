@@ -20,6 +20,8 @@ from velum_engine.audio.settings import SAMPLE_RATE, AudioSettings
 from velum_engine.contract import AudioCodec, AudioRedaction, SpeechSegment
 
 BEEP_FADE_MS = 5
+# Najdłuższy fragment oddawany konwerterowi jednym wywołaniem (znak życia po każdym).
+MAX_CHUNK_S = 30
 DEFAULT_BIT_RATE = 192_000
 # Enkoder kodeka wejścia (ten sam kodek, więc plik zachowuje format).
 ENCODERS = {AudioCodec.AAC: "aac", AudioCodec.MP3: "libmp3lame"}
@@ -77,13 +79,29 @@ def _to_samples(ms: int, rate: int, length: int) -> int:
 
 
 def _convert(
-    source: np.ndarray, rate: int, speaker: str, begin: int, end: int, converter: VoiceConverter
+    source: np.ndarray,
+    rate: int,
+    speaker: str,
+    begin: int,
+    end: int,
+    converter: VoiceConverter,
+    on_chunk: Callable[[int], None],
 ) -> np.ndarray:
-    """Mowa mówcy w ``[begin, end)`` po zmianie głosu: mono o długości przedziału."""
-    mono = source[:, begin:end].mean(axis=0, dtype=np.float32)
-    converted = converter.convert(_resample(mono, rate, SAMPLE_RATE), speaker)
-    resampled = _resample(np.asarray(converted, np.float32), SAMPLE_RATE, rate)
-    return np.clip(_fit(resampled, end - begin), -1, 1)
+    """Mowa mówcy w ``[begin, end)`` po zmianie głosu: mono o długości przedziału.
+
+    Długie przedziały są konwertowane kawałkami do ``MAX_CHUNK_S`` s; po każdym kawałku
+    ``on_chunk(liczba_próbek)``, żeby worker dostawał znak życia (kNN-VC na CPU może liczyć
+    minuty). Kawałki są łączone bez przejścia."""
+    step = MAX_CHUNK_S * rate
+    parts = []
+    for left in range(begin, end, step):
+        right = min(left + step, end)
+        mono = source[:, left:right].mean(axis=0, dtype=np.float32)
+        converted = converter.convert(_resample(mono, rate, SAMPLE_RATE), speaker)
+        resampled = _resample(np.asarray(converted, np.float32), SAMPLE_RATE, rate)
+        parts.append(_fit(resampled, right - left))
+        on_chunk(right - left)
+    return np.clip(np.concatenate(parts), -1, 1)
 
 
 def _pieces(intervals: list[tuple[int, int]]) -> list[tuple[int, int, int]]:
@@ -168,15 +186,26 @@ def apply(
     out = samples.copy()
     length = samples.shape[1]
     fade = settings.crossfade_ms * rate // 1000
+    spans = [
+        (speaker, _to_samples(start, rate, length), _to_samples(stop, rate, length))
+        for speaker, start, stop in edit.converted
+    ]
+    spans = [span for span in spans if span[2] > span[1]]
+    total = sum(end - begin for _, begin, end in spans)
+    finished = 0
+
+    def on_chunk(count: int) -> None:
+        nonlocal finished
+        finished += count
+        if progress:
+            progress(finished / total)
+
     intervals: list[tuple[int, int]] = []
     converted: list[np.ndarray] = []
-    for done, (speaker, start, stop) in enumerate(edit.converted):
-        begin, end = _to_samples(start, rate, length), _to_samples(stop, rate, length)
-        if end > begin and converter is not None:
+    for speaker, begin, end in spans:
+        if converter is not None:
             intervals.append((begin, end))
-            converted.append(_convert(samples, rate, speaker, begin, end, converter))
-        if progress:
-            progress((done + 1) / len(edit.converted))
+            converted.append(_convert(samples, rate, speaker, begin, end, converter, on_chunk))
     _write_converted(out, intervals, converted, fade)
     for start, stop in edit.redacted:
         begin, end = _to_samples(start, rate, length), _to_samples(stop, rate, length)

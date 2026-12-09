@@ -533,3 +533,37 @@ def test_edited_audio_is_interleaved_with_video(tmp_path):
     last_video = max(i for i, kind in enumerate(order) if kind == "video")
     audio_before_last_video = sum(1 for kind in order[:last_video] if kind == "audio")
     assert audio_before_last_video > 0.8 * order.count("audio")
+
+
+def test_conversion_reports_growing_progress_before_video_is_encoded(tmp_path):
+    values: list[float] = []
+    seen: list[list[float]] = []
+
+    class Spy:
+        def convert(self, mono16k, speaker):
+            seen.append(list(values))
+            return -mono16k
+
+    src = _media(tone_hz=300, frames=75)
+    segments = _segments(
+        ("S2", False, 0, 500, []), ("S3", False, 700, 1200, []), ("S2", False, 1500, 2500, [])
+    )
+    render(
+        src,
+        probe(src),
+        [],
+        MaskStyle.WYPELNIENIE,
+        tmp_path / "wynik.mp4",
+        preset="ultrafast",
+        progress=values.append,
+        segments=segments,
+        voice=lambda: Spy(),
+        audio_settings=SETTINGS,
+    )
+
+    # Przed ostatnią konwersją są znaki życia, ściśle rosnące i w paśmie konwersji (<= 0,2),
+    # czyli obraz jeszcze nie ruszył.
+    assert len(seen[-1]) == 2 and seen[-1][0] > 0
+    assert all(0 < a < b <= 0.2 for a, b in zip(seen[-1], seen[-1][1:], strict=False))
+    assert values == sorted(values) and values[-1] == 1.0
+    assert any(0.2 < v < 1.0 for v in values)
