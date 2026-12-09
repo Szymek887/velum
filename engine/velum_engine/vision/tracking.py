@@ -1,9 +1,15 @@
 """Śledzenie obiektów między klatkami (WF-13): ByteTrack z wypełnianiem luk do 1 s.
 
-Zasada ostrożności: każda detekcja powyżej progu trafia do maski, także gdy ByteTrack jej
-nie potwierdził (pierwsza klatka nowego obiektu dostaje ``tracker_id = -1``). Taka detekcja
-dołącza do ścieżki, która w sąsiedniej analizowanej klatce leży w tym samym miejscu, albo
-staje się osobną ścieżką.
+Zasada ostrożności:
+
+- Każda detekcja powyżej progu trafia do maski, także gdy ByteTrack jej nie potwierdził
+  (pierwsza klatka nowego obiektu dostaje ``tracker_id = -1``). Taka detekcja dołącza do
+  ścieżki, która w sąsiedniej analizowanej klatce leży w tym samym miejscu, albo staje się
+  osobną ścieżką.
+- Ścieżka, która kończy się, i ścieżka, która w ciągu 1 s zaczyna się w pobliżu, są łączone
+  „mostem”: ramki w luce są interpolowane i dopisywane do obu. Most jest więc zamaskowany,
+  o ile choć jedna z nich jest maskowana (np. obiekt zatrzymał się, gdy detektor go zgubił,
+  i ByteTrack założył nową ścieżkę).
 """
 
 import math
@@ -22,6 +28,8 @@ from velum_engine.vision.geometry import Detection, to_box
 ATTACH_IOU = 0.3
 # Czas życia zgubionej ścieżki: 1 s wyrażona w klatkach przy 30 kl/s (jednostka biblioteki).
 LOST_TRACK_BUFFER_30FPS = 30
+# Most łączy końce ścieżek, których środki dzieli najwyżej tyle największych boków ramki.
+BRIDGE_DISTANCE = 2.0
 
 
 @dataclass
@@ -29,6 +37,14 @@ class TrackedObject:
     boxes: list[Box]
     scores: list[float]
     samples: list[Any] = field(default_factory=list)
+
+
+@dataclass
+class _Segment:
+    """Ścieżka jednego numeru ByteTracka albo pojedyncza niepotwierdzona detekcja."""
+
+    observed: list[tuple[int, Detection]] = field(default_factory=list)
+    frames: set[int] = field(default_factory=set)
 
 
 def _iou(a: Detection, b: Detection) -> float:
@@ -39,6 +55,13 @@ def _iou(a: Detection, b: Detection) -> float:
     inter = w * h
     union = (a.x1 - a.x0) * (a.y1 - a.y0) + (b.x1 - b.x0) * (b.y1 - b.y0) - inter
     return inter / union if union > 0 else 0.0
+
+
+def _near(a: Detection, b: Detection) -> bool:
+    size = max(a.x1 - a.x0, a.y1 - a.y0, b.x1 - b.x0, b.y1 - b.y0)
+    dx = (a.x0 + a.x1 - b.x0 - b.x1) / 2
+    dy = (a.y0 + a.y1 - b.y0 - b.y1) / 2
+    return math.hypot(dx, dy) <= BRIDGE_DISTANCE * size
 
 
 def _lerp(a: Detection, b: Detection, t: float) -> Detection:
@@ -78,8 +101,13 @@ class ObjectTracker:
             high_conf_det_threshold=threshold,
             minimum_consecutive_frames=1,
         )
-        self._tracks: dict[int, list[tuple[int, Detection]]] = defaultdict(list)
+        self._segments: list[_Segment] = []
+        self._current: dict[int, _Segment] = {}  # numer ByteTracka -> ścieżka
         self._loose: list[tuple[int, Detection]] = []
+
+    def _add(self, segment: _Segment, frame: int, det: Detection) -> None:
+        segment.observed.append((frame, det))
+        segment.frames.add(frame)
 
     def update(self, frame: int, detections: list[Detection]) -> None:
         if detections:
@@ -94,42 +122,47 @@ class ObjectTracker:
         )
         assigned: set[int] = set()
         for idx, track_id in zip(out.data.get("idx", []), out.tracker_id, strict=True):
-            if track_id >= 0:
-                self._tracks[int(track_id)].append((frame, detections[int(idx)]))
-                assigned.add(int(idx))
+            if track_id < 0:
+                continue
+            det = detections[int(idx)]
+            segment = self._current.get(int(track_id))
+            if segment is None:
+                segment = _Segment()
+                self._segments.append(segment)
+                self._current[int(track_id)] = segment
+            self._add(segment, frame, det)
+            assigned.add(int(idx))
         # Detekcje bez potwierdzonej ścieżki też muszą zostać zamaskowane.
         self._loose.extend((frame, d) for i, d in enumerate(detections) if i not in assigned)
 
-    def _attach_loose(self) -> list[list[tuple[int, Detection]]]:
-        tracks = [sorted(t, key=lambda item: item[0]) for t in self._tracks.values()]
-        # Indeks klatka -> detekcje ścieżek, żeby szukać tylko w sąsiednich klatkach.
-        by_frame: dict[int, list[tuple[int, Detection]]] = defaultdict(list)
-        frames_of: list[set[int]] = []
-        for i, track in enumerate(tracks):
-            frames_of.append({f for f, _ in track})
-            for f, det in track:
-                by_frame[f].append((i, det))
-        alone: list[list[tuple[int, Detection]]] = []
+    def _attach_loose(self) -> list[_Segment]:
+        segments = self._segments
+        # Indeks klatka -> detekcje odcinków, żeby szukać tylko w sąsiednich klatkach.
+        by_frame: dict[int, list[tuple[_Segment, Detection]]] = defaultdict(list)
+        for segment in segments:
+            for f, det in segment.observed:
+                by_frame[f].append((segment, det))
+        alone: list[_Segment] = []
         for frame, det in self._loose:
             best, best_iou = None, ATTACH_IOU
             for f in range(frame - self.stride, frame + self.stride + 1):
-                for i, other in by_frame.get(f, ()):
-                    if frame in frames_of[i]:
+                for segment, other in by_frame.get(f, ()):
+                    if frame in segment.frames:
                         continue
                     iou = _iou(det, other)
                     if iou >= best_iou:
-                        best, best_iou = i, iou
+                        best, best_iou = segment, iou
             if best is None:
-                alone.append([(frame, det)])
-            else:
-                tracks[best].append((frame, det))
-                frames_of[best].add(frame)
-                by_frame[frame].append((best, det))
-        for track in tracks:
-            track.sort(key=lambda item: item[0])
-        return tracks + alone
+                best = _Segment()
+                alone.append(best)
+            self._add(best, frame, det)
+            by_frame[frame].append((best, det))
+        result = segments + alone
+        for segment in result:
+            segment.observed.sort(key=lambda item: item[0])
+        return result
 
-    def _boxes(self, observed: list[tuple[int, Detection]], frame_count: int) -> list[Box]:
+    def _boxes(self, observed: list[tuple[int, Detection]], frame_count: int) -> dict[int, Box]:
         dets: dict[int, Detection] = {}
         for (fa, a), (fb, b) in zip(observed, observed[1:], strict=False):
             dets[fa] = a
@@ -143,20 +176,48 @@ class ObjectTracker:
             dets.setdefault(f, first[1])
         for f in range(last[0] + 1, min(frame_count, last[0] + self.stride)):
             dets.setdefault(f, last[1])
-        boxes = [to_box(d, f, self.width, self.height) for f, d in sorted(dets.items())]
-        return [b for b in boxes if b is not None]
+        return self._clip(dets)
+
+    def _clip(self, dets: dict[int, Detection]) -> dict[int, Box]:
+        boxes = {f: to_box(d, f, self.width, self.height) for f, d in dets.items()}
+        return {f: b for f, b in boxes.items() if b is not None}
+
+    def _bridge(self, segments: list[_Segment], boxes: list[dict[int, Box]]) -> None:
+        """Wypełnia luki do 1 s między końcem jednej ścieżki a początkiem pobliskiej."""
+        starts: dict[int, list[int]] = defaultdict(list)
+        for i, segment in enumerate(segments):
+            starts[segment.observed[0][0]].append(i)
+        for i, segment in enumerate(segments):
+            fa, a = segment.observed[-1]
+            for fb in range(fa + 2, fa + self.max_gap + 1):
+                for j in starts.get(fb, ()):
+                    b = segments[j].observed[0][1]
+                    if j == i or not _near(a, b):
+                        continue
+                    gap = {f: _lerp(a, b, (f - fa) / (fb - fa)) for f in range(fa + 1, fb)}
+                    for f, box in self._clip(gap).items():
+                        boxes[i].setdefault(f, box)
+                        boxes[j].setdefault(f, box)
 
     def finish(self, frame_count: int) -> list[TrackedObject]:
+        segments = [s for s in self._attach_loose() if s.observed]
+        boxes = [self._boxes(s.observed, frame_count) for s in segments]
+        self._bridge(segments, boxes)
         objects = []
-        for observed in self._attach_loose():
-            boxes = self._boxes(observed, frame_count)
-            if not boxes:
+        for segment, by_frame in zip(segments, boxes, strict=True):
+            if not by_frame:
                 continue
             ranked = sorted(
-                (d for _, d in observed if d.payload is not None),
+                (d for _, d in segment.observed if d.payload is not None),
                 key=lambda d: d.score,
                 reverse=True,
             )
             samples = [d.payload for d in ranked[: self.keep_samples]]
-            objects.append(TrackedObject(boxes, [d.score for _, d in observed], samples))
+            objects.append(
+                TrackedObject(
+                    [by_frame[f] for f in sorted(by_frame)],
+                    [d.score for _, d in segment.observed],
+                    samples,
+                )
+            )
         return objects

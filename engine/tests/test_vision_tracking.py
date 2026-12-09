@@ -1,5 +1,7 @@
 import time
 
+import pytest
+
 from velum_engine.vision.geometry import Detection
 from velum_engine.vision.tracking import ObjectTracker
 
@@ -165,3 +167,49 @@ def test_finish_scales_with_many_short_tracks():
 
     assert len(objects) >= 3_000
     assert elapsed < 2, elapsed
+
+
+@pytest.mark.parametrize(("speed", "gap"), [(5, 9), (10, 9), (10, 19), (20, 9)])
+def test_object_stopping_during_short_miss_keeps_mask(speed, gap):
+    # WF-13: obiekt zatrzymuje się, gdy detektor go gubi. Filtr Kalmana przewiduje dalszy
+    # ruch, więc ByteTrack zakłada nową ścieżkę, a luka (< 1 s) nie może zostać odsłonięta.
+    t = _tracker()
+    for f in range(80):
+        x = 100 + speed * min(f, 20)
+        missed = 20 < f < 21 + gap
+        t.update(f, [] if missed else [Detection(x, 300, x + 60, 370, 0.9)])
+
+    objects = t.finish(80)
+
+    covered = {f for o in objects for f in _frames(o)}
+    assert covered == set(range(80))
+
+
+def test_restarted_track_not_bridged_after_one_second():
+    t = _tracker()
+    for f in range(100):
+        x = 100 + 5 * min(f, 20)
+        missed = 20 < f < 60  # 39 klatek, ponad 1 s
+        t.update(f, [] if missed else [Detection(x, 300, x + 60, 370, 0.9)])
+
+    objects = t.finish(100)
+
+    covered = {f for o in objects for f in _frames(o)}
+    assert covered == set(range(21)) | set(range(60, 100))
+
+
+def test_distant_objects_not_bridged():
+    # Jeden obiekt znika, drugi pojawia się daleko: nie ma czego wypełniać.
+    t = _tracker()
+    for f in range(40):
+        if f <= 10:
+            t.update(f, [Detection(100, 100, 160, 180, 0.9)])
+        elif f >= 15:
+            t.update(f, [Detection(1000, 500, 1060, 580, 0.9)])
+        else:
+            t.update(f, [])
+
+    objects = t.finish(40)
+
+    covered = {f for o in objects for f in _frames(o)}
+    assert covered == set(range(11)) | set(range(15, 40))
