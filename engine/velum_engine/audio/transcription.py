@@ -8,6 +8,9 @@ from velum_engine.audio.signal import Turn
 from velum_engine.contract import Language, Progress, SpeechSegment, Word
 from velum_engine.models import whisper_dir
 
+# Języki obsługiwane przez Velum; ``auto`` wybiera spośród nich.
+SUPPORTED = (Language.PL, Language.EN)
+
 
 def chunks(turns: list[Turn], max_ms: int) -> list[Turn]:
     """Tury dłuższe niż ``max_ms`` dzielone na równe części (bez przerw i nakładania)."""
@@ -91,4 +94,8 @@ class Transcriber:
         )
 
     def _language_of(self, audio: np.ndarray, language: Language) -> Language:
-        return language
+        if language is not Language.AUTO:
+            return language
+        _, _, probabilities = self._model.detect_language(audio)
+        known = {code: p for code, p in probabilities if code in {lang.value for lang in SUPPORTED}}
+        return Language(max(known, key=known.__getitem__)) if known else Language.PL

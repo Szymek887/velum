@@ -97,6 +97,18 @@ def test_whisper_options(tmp_path):
     }
 
 
+def test_auto_language_limited_to_pl_en(tmp_path):
+    model = FakeModel(probs=[("de", 0.6), ("en", 0.3), ("pl", 0.1)])
+    mono = np.zeros(2 * SAMPLE_RATE, np.float32)
+
+    segments = make(model, tmp_path).transcribe(
+        mono, [Turn("S1", 0, 2000)], Language.AUTO, lambda p: None
+    )
+
+    assert segments[0].language == Language.EN
+    assert model.calls[0]["language"] == "en"
+
+
 def test_chunk_without_words_gives_no_segment(tmp_path):
     mono = np.zeros(2 * SAMPLE_RATE, np.float32)
 
@@ -124,6 +136,29 @@ def test_progress_exception_propagates(tmp_path):
 
     with pytest.raises(KeyError):
         make(FakeModel(), tmp_path).transcribe(mono, [Turn("S1", 0, 2000)], Language.PL, progress)
+
+
+@pytest.mark.models
+def test_language_per_segment(audio_models_dir, tts):
+    pl = tts(
+        "Dzień dobry, nazywam się Anna i dzisiaj opowiem państwu o naszym projekcie.",
+        "pl_PL-gosia-medium",
+    )
+    en = tts(
+        "Hello, my name is John and today I will talk about our project.", "en_US-lessac-medium"
+    )
+    gap = np.zeros(SAMPLE_RATE, np.float32)
+    mono = np.concatenate([pl, gap, en])
+    turns = [
+        Turn("S1", 0, len(pl) * 1000 // SAMPLE_RATE),
+        Turn("S2", (len(pl) + len(gap)) * 1000 // SAMPLE_RATE, len(mono) * 1000 // SAMPLE_RATE),
+    ]
+
+    segments = Transcriber(
+        AudioSettings(models_dir=audio_models_dir, whisper_model="tiny")
+    ).transcribe(mono, turns, Language.AUTO, lambda p: None)
+
+    assert [s.language for s in segments] == [Language.PL, Language.EN]
 
 
 def _normalize(text: str) -> list[str]:
