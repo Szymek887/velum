@@ -325,3 +325,30 @@ def test_number_wrapped_to_next_line_masked():
     tracks = _run(f.analyzer(), _info(), _config(Category.TEKST))
 
     assert {(x, y) for _, x, y in _text_boxes(tracks)} == {(20, 10), (0, 30), (20, 30)}
+
+
+def test_words_from_separate_signs_not_joined_into_name():
+    # Dwa szyldy daleko od siebie: sklejone dawały „Mood Philly Joe's” jako nazwisko.
+    left = TextLine([Detection(0, 10, 40, 30, 0.9, "Mood")])
+    right = TextLine([Detection(600, 300, 640, 320, 0.9, "Apteka")])
+    f = Factories(text=[left, right])
+
+    tracks = _run(f.analyzer(), _info(), _config(Category.TEKST))
+
+    assert not _text_boxes(tracks)
+
+
+def test_name_in_subtitle_does_not_mask_later_subtitle_words():
+    # Napis dialogowy zmienia się w tym samym miejscu: tylko klatki z nazwiskiem są maskowane.
+    def ocr(call: int):
+        frame = call - 1
+        if frame < 20:
+            return [TextLine([_word("Jan", 0), _word("Kowalski", 20)])]
+        return [TextLine([_word("ale", 0), _word("dzisiaj", 20)])]
+
+    f = Factories()
+    f.ocr.result = ocr
+
+    tracks = _run(f.analyzer(), _info(frames=60), _config(Category.TEKST), frames=60)
+
+    assert {frame for frame, _, _ in _text_boxes(tracks)} == set(range(20))

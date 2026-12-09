@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from velum_engine.vision.geometry import Detection
-from velum_engine.vision.tracking import ObjectTracker
+from velum_engine.vision.tracking import ObjectTracker, Word
 
 FPS = 25
 W, H = 1280, 720
@@ -324,3 +324,34 @@ def test_tracker_keeps_bounded_number_of_vectors():
     assert alive <= 10 + 5 + 1  # keep_samples + ostatnie wektory + detekcja niepotwierdzona
     (obj,) = t.finish(500)
     assert len(obj.samples) == 10
+
+
+def _word_at(frame: int, text: str, pii: bool = False) -> Detection:
+    return Detection(100, 600, 160, 630, 0.9, Word(text, pii))
+
+
+def test_name_flag_does_not_spread_to_later_words_in_same_place():
+    # Napis dialogowy: w tym samym miejscu najpierw nazwisko, potem zwykłe słowa.
+    t = _tracker(words=True)
+    for f in range(30):
+        if f < 10:
+            t.update(f, [_word_at(f, "Kowalski", pii=True)])
+        else:
+            t.update(f, [_word_at(f, "came" if f < 20 else "the")])
+
+    objects = t.finish(30)
+
+    flagged = sorted(f for o in objects if o.flagged for f in _frames(o))
+    assert flagged == list(range(10))
+
+
+def test_ocr_misreads_of_one_word_stay_in_one_flagged_track():
+    t = _tracker(words=True)
+    readings = ["Kesklinn", "Keskiinn", "Kesklinn,", "Kesklinn:"]
+    for f in range(20):
+        t.update(f, [_word_at(f, readings[f % 4], pii=f == 3)])
+
+    objects = t.finish(20)
+
+    assert len(objects) == 1 and objects[0].flagged
+    assert _frames(objects[0]) == list(range(20))

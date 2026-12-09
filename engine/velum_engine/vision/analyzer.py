@@ -24,7 +24,8 @@ from velum_engine.pii import pii_words
 from velum_engine.vision.geometry import Detection, to_stored, upright
 from velum_engine.vision.reporters import match
 from velum_engine.vision.settings import VisionSettings
-from velum_engine.vision.tracking import ObjectTracker, TrackedObject
+from velum_engine.vision.text import blocks
+from velum_engine.vision.tracking import ObjectTracker, TrackedObject, Word
 
 # Gdy plik nie podaje liczby klatek na sekundę, śledzenie zakłada typową wartość.
 DEFAULT_FPS = 25.0
@@ -99,7 +100,7 @@ class VisionAnalyzer:
             samples: int = 0,
             identity: float | None = None,
             *,
-            flags: bool = False,
+            words: bool = False,
         ) -> ObjectTracker:
             return ObjectTracker(
                 fps,
@@ -109,7 +110,7 @@ class VisionAnalyzer:
                 stride=s.stride,
                 keep_samples=samples,
                 same_identity=identity,
-                flags=flags,
+                words=words,
             )
 
         self._trackers = {}
@@ -123,7 +124,7 @@ class VisionAnalyzer:
             self._faces = self._detector("faces", self._embeddings)
         if Category.TEKST in config.categories:
             self._trackers[TrackCategory.TABLICA] = tracker(s.plate_threshold)
-            self._trackers[TrackCategory.TEKST] = tracker(s.text_threshold, flags=True)
+            self._trackers[TrackCategory.TEKST] = tracker(s.text_threshold, words=True)
             self._plates = self._detector("plates")
             self._text = self._detector("text")
 
@@ -132,18 +133,22 @@ class VisionAnalyzer:
         return [to_stored(d, rotation, self.width, self.height) for d in detections]
 
     def _text_words(self, bgr: np.ndarray) -> list[Detection]:
-        """Wszystkie słowa z kadru; ``payload`` mówi, czy słowo należy do danych osobowych.
+        """Wszystkie słowa z kadru z ``payload`` ``Word`` (tekst i czy to dane osobowe).
 
-        Dane osobowe są szukane w całym tekście klatki naraz, więc numer albo nazwisko
-        przeniesione do następnej linii też jest wykrywane. Słowa bez danych też trafiają do
-        śledzenia: ścieżka jest maskowana, jeśli w którejkolwiek klatce słowo je zawierało.
+        Dane osobowe są szukane w każdym bloku tekstu osobno (``blocks``): numer albo
+        nazwisko przeniesione do następnej linii jest wykrywane, a słowa z różnych miejsc
+        kadru nie sklejają się w jedno. Słowa bez danych też trafiają do śledzenia: ścieżka
+        jest maskowana, jeśli w którejkolwiek klatce słowo je zawierało.
         """
-        words = [w for line in self._text.detect(bgr) for w in line.words]
-        if self.config.text_strict_mode:
-            flagged = set(range(len(words)))
-        else:
-            flagged = pii_words([w.payload for w in words], self.config.language)
-        return [replace(w, payload=i in flagged) for i, w in enumerate(words)]
+        out = []
+        for block in blocks(self._text.detect(bgr)):
+            words = [w for line in block for w in line.words]
+            if self.config.text_strict_mode:
+                flagged = set(range(len(words)))
+            else:
+                flagged = pii_words([w.payload for w in words], self.config.language)
+            out += [replace(w, payload=Word(w.payload, i in flagged)) for i, w in enumerate(words)]
+        return out
 
     def process(self, index: int, rgb: np.ndarray) -> None:
         self.frames = max(self.frames, index + 1)
