@@ -258,8 +258,9 @@ def _write_subtitles(
     if not text:
         return None
     srt = target_dir / "result.srt"
-    srt.write_text(text, encoding="utf-8")
-    srt.with_suffix(".txt").write_text(subtitles.to_text(segments), encoding="utf-8")
+    # Końce linii zawsze \n, niezależnie od systemu, na którym działa worker.
+    srt.write_text(text, encoding="utf-8", newline="\n")
+    srt.with_suffix(".txt").write_text(subtitles.to_text(segments), encoding="utf-8", newline="\n")
     return srt
 
 
