@@ -19,7 +19,7 @@ dependencies = [
     "sherpa-onnx>=2.0",
     "speechbrain>=1.1",
     "torch>=2.9",
-    "torchaudio",
+    "torchaudio>=2.9",
     "scipy>=1.14",
     # Dane osobowe w tekście (M4 i M5).
     "spacy>=3.8,<3.9",

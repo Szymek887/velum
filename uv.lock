@@ -2379,7 +2379,7 @@ requires-dist = [
     { name = "spacy", specifier = ">=3.8,<3.9" },
     { name = "speechbrain", specifier = ">=1.1" },
     { name = "torch", specifier = ">=2.9", index = "https://download.pytorch.org/whl/cpu" },
-    { name = "torchaudio", index = "https://download.pytorch.org/whl/cpu" },
+    { name = "torchaudio", specifier = ">=2.9", index = "https://download.pytorch.org/whl/cpu" },
     { name = "trackers", specifier = ">=2.7" },
 ]
 
