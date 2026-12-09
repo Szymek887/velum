@@ -97,3 +97,15 @@ def test_segments_without_words_are_skipped():
 
     assert to_srt([empty]) == ""
     assert to_text([empty]) == ""
+
+
+def test_long_redaction_run_does_not_exceed_cue_limit():
+    # Długi ciąg wyciętych słów (10 s) i pojedyncze słowo dłuższe niż 6 s.
+    run = _segment("S1", "a " * 20 + "koniec", step_ms=500, redacted=set(range(20)))
+    long_word = SpeechSegment("S2", False, 20_000, 28_000, [Word("eee", 20_000, 28_000)])
+
+    cues = CUE.findall(to_srt([run, long_word]))
+
+    assert [body.split(": ", 1)[1] for *_, body in cues] == ["[usunięto]", "koniec", "eee"]
+    for _, start, end, _ in cues:
+        assert 0 < _ms(end) - _ms(start) <= 6000

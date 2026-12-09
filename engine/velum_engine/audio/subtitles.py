@@ -90,7 +90,9 @@ def _cues(segment: SpeechSegment, label: str) -> list[_Cue]:
         if cue is None:
             cue = _Cue(token.start_ms, token.end_ms, [prefix + token.text])
             cues.append(cue)
-        cue.end_ms = max(cue.end_ms, token.end_ms)
+        # Pojedynczy token może trwać dłużej niż 6 s (długi ciąg wyciętych słów albo słowo
+        # z rozjechanym czasem), więc koniec planszy jest przycinany do limitu.
+        cue.end_ms = min(max(cue.end_ms, token.end_ms), cue.start_ms + MAX_CUE_MS)
     return cues
 
 
