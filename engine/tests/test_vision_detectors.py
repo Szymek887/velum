@@ -59,6 +59,47 @@ def test_small_face_found_in_1080p(settings):
     assert any(_iou(d, target) >= 0.3 for d in found)
 
 
+def _face_in_frame(settings, height: int, frame_size: tuple[int, int]):
+    """Twarz ze zdjęcia grupowego powiększona do ``height`` px, na środku szarej klatki."""
+    photo = group_photo()
+    (face, *_) = sorted(FaceDetector(settings, embeddings=False).detect(photo), key=lambda d: d.x0)
+    pad = (face.y1 - face.y0) * 0.3
+    crop = photo[
+        max(0, int(face.y0 - pad)) : int(face.y1 + pad),
+        max(0, int(face.x0 - pad)) : int(face.x1 + pad),
+    ]
+    scale = height / (face.y1 - face.y0)
+    big = cv2.resize(crop, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
+    width, frame_height = frame_size
+    big = big[:frame_height, :width]
+    frame = np.full((frame_height, width, 3), 128, np.uint8)
+    y, x = (frame_height - big.shape[0]) // 2, (width - big.shape[1]) // 2
+    frame[y : y + big.shape[0], x : x + big.shape[1]] = big
+    x0 = x + (face.x0 - max(0, int(face.x0 - pad))) * scale
+    y0 = y + (face.y0 - max(0, int(face.y0 - pad))) * scale
+    target = (x0, y0, x0 + (face.x1 - face.x0) * scale, y0 + (face.y1 - face.y0) * scale)
+    return frame, target
+
+
+def test_close_up_face_found(settings):
+    # Zbliżenie: twarz na 70% wysokości klatki 720p (przy 1920 SCRFD powiększa ją poza zakres).
+    frame, target = _face_in_frame(settings, 504, (1280, 720))
+
+    found = FaceDetector(settings, embeddings=True).detect(frame)
+
+    assert len(found) == 1 and _iou(found[0], target) >= 0.5
+    assert found[0].payload.shape == (512,)
+
+
+def test_medium_face_found_in_low_resolution(settings):
+    # Materiał 480×360: twarz średniej wielkości (150 px) po czterokrotnym powiększeniu.
+    frame, target = _face_in_frame(settings, 150, (480, 360))
+
+    found = FaceDetector(settings, embeddings=False).detect(frame)
+
+    assert len(found) == 1 and _iou(found[0], target) >= 0.5
+
+
 def test_face_embeddings_only_when_requested(settings):
     faces = FaceDetector(settings, embeddings=False).detect(group_photo())
     assert faces and all(f.payload is None for f in faces)
