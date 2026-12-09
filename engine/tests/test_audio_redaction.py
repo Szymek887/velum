@@ -1,6 +1,8 @@
 from pathlib import Path
 
-from velum_engine.audio.redaction import mark_pii, redacted_spans
+import numpy as np
+
+from velum_engine.audio.redaction import MAX_TAIL_MS, extend_word_ends, mark_pii, redacted_spans
 from velum_engine.audio.settings import AudioSettings
 from velum_engine.contract import Language, SpeechSegment, Word
 
@@ -149,3 +151,53 @@ def test_redacted_spans_extend_past_own_segment_end():
     last = SpeechSegment("S2", False, 3000, 4000, [Word("b", 3900, 4000, redacted=True)])
 
     assert redacted_spans([first, other, last], 40) == [(860, 1020), (3860, 4040)]
+
+
+def _tone(start_ms, end_ms, total_ms=3000, rate=16_000):
+    x = np.zeros(total_ms * rate // 1000, np.float32)
+    t = np.arange((end_ms - start_ms) * rate // 1000) / rate
+    x[start_ms * rate // 1000 : end_ms * rate // 1000] = 0.3 * np.sin(2 * np.pi * 200 * t)
+    return x
+
+
+def test_redacted_word_end_extends_over_trailing_speech_energy():
+    # Whisper skraca koniec ostatniego słowa (np. „-ście” liczebnika): wycięcie sięga do końca
+    # energii mowy, ale nie dalej niż limit i nie w następne słowo.
+    word = Word("15", 1000, 1200, is_pii=True, redacted=True)
+    segment = SpeechSegment("S2", False, 900, 2000, [word, Word("w", 1550, 1700)])
+
+    extend_word_ends([segment], _tone(1000, 1500), SETTINGS)
+
+    assert 1480 <= word.end_ms <= 1510
+
+
+def test_word_end_extension_is_limited_and_stops_at_next_word():
+    capped = Word("a", 1000, 1100, redacted=True)
+    follow = SpeechSegment("S2", False, 900, 2900, [capped])
+    extend_word_ends([follow], _tone(1000, 2800), SETTINGS)
+    assert capped.end_ms == 1100 + MAX_TAIL_MS
+
+    blocked = Word("a", 1000, 1100, redacted=True)
+    segment = SpeechSegment("S2", False, 900, 2900, [blocked, Word("b", 1300, 1400)])
+    extend_word_ends([segment], _tone(1000, 2800), SETTINGS)
+    assert blocked.end_ms == 1300
+
+
+def test_word_end_extension_skips_unredacted_and_silence():
+    plain = Word("a", 1000, 1200)
+    silent = Word("b", 2000, 2100, redacted=True)
+    segment = SpeechSegment("S2", False, 900, 2500, [plain, silent])
+
+    extend_word_ends([segment], _tone(1000, 1500), SETTINGS)
+
+    assert (plain.end_ms, silent.end_ms) == (1200, 2100)
+
+
+def test_word_end_extension_does_not_enter_other_speakers_speech():
+    word = Word("a", 1000, 1100, redacted=True)
+    guest = SpeechSegment("S2", False, 900, 1200, [word])
+    reporter = SpeechSegment("S1", True, 1250, 2000, [Word("ok", 1260, 1900)])
+
+    extend_word_ends([guest, reporter], _tone(1000, 2000), SETTINGS)
+
+    assert word.end_ms == 1250

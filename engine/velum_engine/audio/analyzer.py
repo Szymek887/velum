@@ -7,7 +7,7 @@ from typing import BinaryIO
 import numpy as np
 
 from velum_engine import pii
-from velum_engine.audio.redaction import mark_pii
+from velum_engine.audio.redaction import extend_word_ends, mark_pii
 from velum_engine.audio.reporters import reporter_speakers
 from velum_engine.audio.settings import SAMPLE_RATE, AudioSettings
 from velum_engine.audio.signal import Turn, load_mono, speech_spans, uncovered
@@ -137,6 +137,7 @@ class SpeechAnalyzer:
             segment.is_reporter = segment.speaker in reporters
         progress(REDACT[0])
         mark_pii(segments, self.settings)
+        extend_word_ends(segments, mono, self.settings)
         progress(REDACT[1])
         return segments
 

@@ -2,7 +2,9 @@
 
 from itertools import groupby
 
-from velum_engine.audio.settings import AudioSettings
+import numpy as np
+
+from velum_engine.audio.settings import SAMPLE_RATE, AudioSettings
 from velum_engine.audio.spoken import normalize
 from velum_engine.contract import Language, SpeechSegment, Word
 from velum_engine.pii import find_pii, pii_words
@@ -117,3 +119,39 @@ def redacted_spans(segments: list[SpeechSegment], pad_ms: int) -> list[tuple[int
         else:
             merged.append((start, end))
     return merged
+
+
+# Najdalej, o ile przesuwamy koniec słowa za jego czas z Whispera (ms), próg energii ramki
+# względem szczytu słowa (dB) i długość ramki (ms).
+MAX_TAIL_MS = 400
+TAIL_FLOOR_DB = -30.0
+_FRAME_MS = 10
+
+
+def extend_word_ends(
+    segments: list[SpeechSegment], mono: np.ndarray, settings: AudioSettings
+) -> None:
+    """Wydłuża koniec wyciętych słów o ciągłą energię mowy, która następuje zaraz po nim.
+
+    Whisper często skraca koniec słowa (np. końcówkę liczebnika), a wystający kawałek zostałby
+    słyszalny. Koniec nie wychodzi poza ``MAX_TAIL_MS``, następne słowo ani mowę innego mówcy."""
+    frame = SAMPLE_RATE * _FRAME_MS // 1000
+    for segment in segments:
+        _, high = _bounds(segment, segments)
+        for index, word in enumerate(segment.words):
+            if not word.redacted:
+                continue
+            limit = min(word.end_ms + MAX_TAIL_MS, high)
+            if index + 1 < len(segment.words):
+                limit = min(limit, max(word.end_ms, segment.words[index + 1].start_ms))
+            body = mono[word.start_ms * SAMPLE_RATE // 1000 : word.end_ms * SAMPLE_RATE // 1000]
+            if limit <= word.end_ms or body.size == 0:
+                continue
+            floor = float(np.abs(body).max()) * 10 ** (TAIL_FLOOR_DB / 20)
+            end = word.end_ms
+            while end + _FRAME_MS <= limit:
+                chunk = mono[end * SAMPLE_RATE // 1000 : end * SAMPLE_RATE // 1000 + frame]
+                if chunk.size == 0 or float(np.sqrt(np.mean(chunk**2))) <= floor:
+                    break
+                end += _FRAME_MS
+            word.end_ms = end
