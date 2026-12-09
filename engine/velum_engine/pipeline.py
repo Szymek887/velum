@@ -26,6 +26,7 @@ from velum_engine.contract import (
     Progress,
     Track,
     VideoCodec,
+    VisualContext,
 )
 
 VIDEO_CATEGORIES = frozenset({Category.TWARZE, Category.TEKST})
@@ -90,6 +91,7 @@ def analyze(
 ) -> AnalysisResult:
     """Uruchamia analizatory tylko dla wybranych kategorii (rozdz. 7.2)."""
     result = AnalysisResult()
+    frame_ms: list[int] = []
     progress(0.0)
     run_video = info.video_codec != VideoCodec.BRAK and bool(config.categories & VIDEO_CATEGORIES)
     run_audio = Category.GLOS in config.categories and info.audio_codec is not None
@@ -100,13 +102,23 @@ def analyze(
         source.seek(0)
         with av.open(source) as container:
             stream = _video_stream(container)
+            fps = float(info.fps) if info.fps else 25.0
             for index, frame in enumerate(container.decode(stream)):
+                # Czas prezentacji klatki; bez znacznika czasu zakładamy stałe fps.
+                seconds = frame.time if frame.time is not None else index / fps
+                frame_ms.append(round(seconds * 1000))
                 video.process(index, frame.to_ndarray(format="rgb24"))
                 report(index + 1)
         result.tracks = video.finish()
     if run_audio:
         source.seek(0)
-        result.segments = audio.analyze(source, info, config, phases.next())
+        result.segments = audio.analyze(
+            source,
+            info,
+            config,
+            phases.next(),
+            VisualContext(tuple(result.tracks), tuple(frame_ms)),
+        )
     source.seek(0)
     progress(1.0)
     return result

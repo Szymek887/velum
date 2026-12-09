@@ -183,6 +183,21 @@ class SpeechSegment:
     language: Language | None = None
 
 
+@dataclass(frozen=True)
+class VisualContext:
+    """Wynik analizy obrazu przekazywany analizie mowy (dopasowanie głosu do twarzy).
+
+    ``frame_ms[i]`` to czas prezentacji klatki ``i`` w ms (z ``frame.time``), więc zmienne
+    fps nie przesuwa dopasowania; numeracja klatek jak w ``Box.frame``."""
+
+    tracks: tuple[Track, ...] = ()
+    frame_ms: tuple[int, ...] = ()
+
+
+# Pusty kontekst: domyślna wartość parametru ``visual`` (bez wywołania w argumencie).
+NO_VISUAL = VisualContext()
+
+
 @dataclass
 class AnalysisResult:
     tracks: list[Track] = field(default_factory=list)

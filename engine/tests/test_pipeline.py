@@ -7,6 +7,7 @@ import pytest
 
 from velum_engine.analyzers import NullAudioAnalyzer, NullVideoAnalyzer
 from velum_engine.contract import (
+    NO_VISUAL,
     AudioRedaction,
     Box,
     Category,
@@ -16,6 +17,7 @@ from velum_engine.contract import (
     MaskStyle,
     Track,
     TrackCategory,
+    VisualContext,
 )
 from velum_engine.media import probe
 from velum_engine.pipeline import analyze, render
@@ -83,6 +85,42 @@ def test_mp3_never_decodes_video():
     assert audio.calls == 1
 
 
+class _OneTrackVideo(NullVideoAnalyzer):
+    def finish(self) -> list[Track]:
+        return [Track(TrackCategory.TWARZ, [Box(0, 1, 2, 3, 4)], 0.9)]
+
+
+class _RecordingAudio(NullAudioAnalyzer):
+    def analyze(self, source, info, config, progress, visual=NO_VISUAL):
+        self.visual = visual
+        return super().analyze(source, info, config, progress, visual)
+
+
+def _analyze_with(src, config, video):
+    audio = _RecordingAudio()
+    result = analyze(src, probe(src), config, video=video, audio=audio, progress=lambda _: None)
+    return result, audio.visual
+
+
+def test_audio_analyzer_gets_tracks_and_frame_times():
+    result, visual = _analyze_with(_media(), _config(), _OneTrackVideo())
+    assert len(visual.frame_ms) == 25
+    assert visual.frame_ms[1] - visual.frame_ms[0] == 40
+    assert visual.tracks == (result.tracks[0],)
+    assert visual.tracks[0] is result.tracks[0]
+
+
+def test_audio_analyzer_gets_empty_context_for_mp3():
+    src = _media(fmt="mp3", video=None, audio="libmp3lame", attached_pic=True)
+    _, visual = _analyze_with(src, _config(), _OneTrackVideo())
+    assert visual == VisualContext()
+
+
+def test_frame_times_follow_variable_fps():
+    _, visual = _analyze_with(_media(pts=[0, 40, 120, 130]), _config(), _OneTrackVideo())
+    assert visual.frame_ms == (0, 40, 120, 130)
+
+
 def test_progress_is_monotonic_and_ends_at_one():
     _, _, _, values = _analyze(_media(), _config())
     assert values == sorted(values)
@@ -92,10 +130,10 @@ def test_progress_is_monotonic_and_ends_at_one():
 
 def test_progress_does_not_go_back_when_audio_analysis_starts():
     class ReportingAudio(NullAudioAnalyzer):
-        def analyze(self, source, info, config, progress):
+        def analyze(self, source, info, config, progress, visual=NO_VISUAL):
             for value in (0.0, 0.5, 1.0):
                 progress(value)
-            return super().analyze(source, info, config, progress)
+            return super().analyze(source, info, config, progress, visual)
 
     src = _media(frames=25)
     values: list[float] = []
