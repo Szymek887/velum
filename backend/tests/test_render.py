@@ -380,14 +380,14 @@ def test_render_mp3_with_voice_keeps_audio_parameters(db, vault, owner, tmp_path
     assert db.get(Job, job.id).status == JobStatus.GOTOWE
     result = db.get(ResultFile, job.id)
     assert result.filename.endswith(".mp3")
+    with open(tmp_path / result.path, "rb") as f:
+        out = probe(f)
+    # Nazwa dekodera PyAV zależy od wersji FFmpeg (mp3 lub mp3float), więc kodek sprawdza probe.
+    assert out.container == Container.MP3 and out.video_codec == VideoCodec.BRAK
+    assert out.audio_codec == AudioCodec.MP3
     with av.open(str(tmp_path / result.path)) as container:
-        assert not container.streams.video
         stream = container.streams.audio[0]
-        assert (stream.codec_context.name, stream.sample_rate, stream.channels) == (
-            "mp3",
-            44_100,
-            2,
-        )
+        assert (stream.sample_rate, stream.channels) == (44_100, 2)
     srt = tmp_path / result.subtitles_path
     assert "[usunięto]" in srt.read_text(encoding="utf-8")
     assert "[usunięto]" in srt.with_suffix(".txt").read_text(encoding="utf-8")
