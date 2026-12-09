@@ -32,6 +32,14 @@ class TrackSource(StrEnum):
     REDAKTOR = "redaktor"
 
 
+class TrackingState(StrEnum):
+    """Stan śledzenia zleconego przez redaktora (ręczna maska, wydłużenie zakresu)."""
+
+    W_TOKU = "w_toku"
+    GOTOWE = "gotowe"
+    BLAD = "blad"
+
+
 class Language(StrEnum):
     PL = "pl"
     EN = "en"
@@ -168,6 +176,8 @@ class Word:
     is_pii: bool = False
     pii_type: str | None = None
     redacted: bool = False
+    # Zmienione ręcznie przez redaktora (WF-25); ``is_pii`` zostaje wynikiem analizy.
+    edited: bool = False
 
 
 @dataclass
