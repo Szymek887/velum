@@ -7,7 +7,9 @@ import { useAuth } from '../../auth/context'
 import { homeFor } from '../../auth/roles'
 import { Button } from '../../components/Button'
 import { TextField } from '../../components/Field'
+import { ChangePasswordStep } from './ChangePasswordStep'
 import { lockMessage, messageOf, sessionLost } from './errors'
+import { TotpSetupStep } from './TotpSetupStep'
 import { TotpStep } from './TotpStep'
 import { useStepFocus } from './useStepFocus'
 import './auth.css'
@@ -119,6 +121,8 @@ export function LoginPage() {
       </aside>
       <main className="auth-main">
         {step === 'password' && <PasswordStep notice={notice} focus={restarted} onNext={onNext} />}
+        {step === 'change_password' && <ChangePasswordStep onNext={onNext} onFatal={onFatal} />}
+        {step === 'setup_totp' && <TotpSetupStep onDone={refresh} onFatal={onFatal} />}
         {step === 'totp' && <TotpStep onDone={refresh} onFatal={onFatal} />}
       </main>
     </div>

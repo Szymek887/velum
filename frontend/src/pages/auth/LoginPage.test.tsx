@@ -148,6 +148,46 @@ describe('LoginPage', () => {
     expect(await screen.findByRole('heading', { name: 'Logowanie' })).toBeInTheDocument()
   })
 
+  it('completes the first login: new password and 2FA setup (T-21)', async () => {
+    const state = authServer({ first: 'change_password' })
+    const { user, container } = renderLogin()
+
+    await user.type(await screen.findByLabelText('Login'), 'operator')
+    await user.type(screen.getByLabelText('Hasło'), 'tymczasowe-haslo')
+    await user.click(screen.getByRole('button', { name: 'Zaloguj' }))
+
+    expect(await screen.findByRole('heading', { name: 'Ustaw własne hasło' })).toHaveFocus()
+    expect(screen.getByLabelText('Nowe hasło')).toHaveAccessibleDescription(/Co najmniej 12 znaków/)
+    await expectNoAxeViolations(container)
+    await user.type(screen.getByLabelText('Obecne hasło (tymczasowe)'), 'tymczasowe-haslo')
+    await user.type(screen.getByLabelText('Nowe hasło'), 'krotkie')
+    await user.type(screen.getByLabelText('Powtórz nowe hasło'), 'inne')
+    await user.click(screen.getByRole('button', { name: 'Zmień hasło' }))
+
+    expect(screen.getByLabelText('Nowe hasło')).toHaveAccessibleDescription(/Hasło jest za krótkie/)
+    expect(screen.getByLabelText('Powtórz nowe hasło')).toHaveAccessibleDescription('Hasła się różnią')
+    expect(state.calls).toEqual(['login'])
+
+    await user.clear(screen.getByLabelText('Nowe hasło'))
+    await user.type(screen.getByLabelText('Nowe hasło'), 'dlugie-haslo-redakcji')
+    await user.clear(screen.getByLabelText('Powtórz nowe hasło'))
+    await user.type(screen.getByLabelText('Powtórz nowe hasło'), 'dlugie-haslo-redakcji')
+    await user.click(screen.getByRole('button', { name: 'Zmień hasło' }))
+
+    expect(await screen.findByRole('heading', { name: 'Włącz logowanie dwuskładnikowe' })).toHaveFocus()
+    const qr = await screen.findByRole('img', { name: 'Kod QR do zeskanowania aplikacją uwierzytelniającą' })
+    expect(qr.getAttribute('src')).toMatch(/^data:image\/svg\+xml/)
+    expect(screen.getByText('JBSW Y3DP EHPK 3PXP JBSW Y3DP EHPK 3PXP')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Kopiuj klucz' })).toBeInTheDocument()
+    await expectNoAxeViolations(container)
+
+    await user.type(screen.getByLabelText('Kod jednorazowy'), '123456')
+    await user.click(screen.getByRole('button', { name: 'Włącz i zaloguj' }))
+
+    expect(await screen.findByRole('heading', { name: 'Lista zadań' })).toBeInTheDocument()
+    expect(state.calls).toEqual(['login', 'password:dlugie-haslo-redakcji', 'setup', 'confirm:123456'])
+  })
+
   it('returns to the page where the session expired', async () => {
     const state = authServer()
     state.me = operator
