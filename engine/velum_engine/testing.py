@@ -58,6 +58,8 @@ def make_media(
                 stream.width, stream.height, stream.pix_fmt = width, height, pix_fmt
                 if pts:
                     stream.time_base = PTS_TIME_BASE
+                    # Bez tego koder zaokrągla czasy do siatki 1/fps i gubi klatki (np. 130 ms).
+                    stream.codec_context.time_base = PTS_TIME_BASE
                 if rotation:
                     stream.set_display_rotation(rotation)
                 videos.append(stream)
