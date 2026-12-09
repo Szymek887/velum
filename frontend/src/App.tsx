@@ -1,8 +1,65 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { createBrowserRouter, Navigate, Outlet, RouterProvider, type RouteObject } from 'react-router'
+import type { Role } from './api/types'
+import { AuthProvider } from './auth/AuthProvider'
+import { useAuth } from './auth/context'
+import { RequireRole } from './auth/RequireRole'
+import { homeFor } from './auth/roles'
+import { ToastProvider } from './components/Toast'
+import { AppShell } from './layout/AppShell'
+
+const EVERYONE: Role[] = ['operator', 'redaktor', 'admin', 'iod']
+
+function Home() {
+  const { me } = useAuth()
+  return me ? <Navigate to={homeFor(me.role)} replace /> : null
+}
+
+function Shell() {
+  return (
+    <RequireRole roles={EVERYONE}>
+      <AppShell>
+        <Outlet />
+      </AppShell>
+    </RequireRole>
+  )
+}
+
+function NotFound() {
+  return (
+    <section className="page-message">
+      <h1>Nie ma takiej strony</h1>
+      <p>Adres mógł się zmienić. Wybierz miejsce z menu na górze.</p>
+    </section>
+  )
+}
+
+const routes: RouteObject[] = [
+  {
+    element: <Shell />,
+    children: [
+      { index: true, element: <Home /> },
+      { path: '*', element: <NotFound /> },
+    ],
+  },
+]
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: { retry: 1, refetchOnWindowFocus: false },
+  },
+})
+
+const router = createBrowserRouter(routes)
+
 export default function App() {
   return (
-    <main>
-      <h1>Velum</h1>
-      <p>System anonimizacji materiałów wideo i audio</p>
-    </main>
+    <QueryClientProvider client={queryClient}>
+      <ToastProvider>
+        <AuthProvider>
+          <RouterProvider router={router} />
+        </AuthProvider>
+      </ToastProvider>
+    </QueryClientProvider>
   )
 }
