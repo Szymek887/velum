@@ -13,6 +13,8 @@ from velum_engine.vision.settings import VisionSettings, providers
 ONE_FACE = "Na zdjęciu musi być dokładnie jedna twarz"
 # Zdjęcie profilu: większe obrazy odrzucamy, zanim zostaną zdekodowane w całości.
 MAX_PHOTO_PIXELS = 50_000_000
+# Dozwolone formaty zdjęć profilu; inne dekodery Pillow nie dostają danych z sieci.
+PHOTO_FORMATS = ("JPEG", "PNG")
 # Zdjęcie profilu to portret z dużą twarzą: standardowe wejście SCRFD. Przy wejściu dla
 # klatek (1920) mały portret byłby powiększony tak, że twarz przekroczyłaby zakres detektora.
 PHOTO_DET_SIZE = 640
@@ -62,7 +64,7 @@ class FaceDetector:
 
 def _decode(image: bytes) -> np.ndarray:
     try:
-        with Image.open(io.BytesIO(image)) as img:
+        with Image.open(io.BytesIO(image), formats=PHOTO_FORMATS) as img:
             if img.width * img.height > MAX_PHOTO_PIXELS:
                 raise ValueError("Zdjęcie ma za dużą rozdzielczość")
             img = ImageOps.exif_transpose(img).convert("RGB")
