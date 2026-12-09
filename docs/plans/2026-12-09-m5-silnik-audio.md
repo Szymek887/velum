@@ -8,7 +8,7 @@
 - **Pakiet `velum_engine.audio`** implementuje protokół `AudioAnalyzer` z M3. Każdy model jest osobną klasą (`Diarizer`, `Transcriber`, `VoiceEmbedder`, `VoiceConverter`), a `SpeechAnalyzer` dostaje ich fabryki, więc testy logiki działają na atrapach, a testy z prawdziwymi modelami mają znacznik `models` (jak w M4).
 - **Gotowe modele (zasada projektu, rozdz. 14):**
   - transkrypcja: faster-whisper (CTranslate2), model `large-v3-turbo`, `int8` na CPU; w testach `tiny`;
-  - diaryzacja: pyannote.audio 4, potok `pyannote/speaker-diarization-community-1`;
+  - diaryzacja: `sherpa-onnx` (`OfflineSpeakerDiarization`) z modelem segmentacji pyannote 3.0 w ONNX i wektorami mówców WeSpeaker ResNet34 (VoxCeleb) do grupowania; modele z wydań sherpa-onnx na GitHubie, bez konta i tokenu Hugging Face;
   - wektor głosu: SpeechBrain ECAPA `speechbrain/spkrec-ecapa-voxceleb` (192 wartości, jak `voice_embedding float[192]` w rozdz. 7.1);
   - wykrywanie mowy w próbce głosu: Silero VAD wbudowany w faster-whisper;
   - konwersja głosu: kNN-VC (WavLM-Large + vocoder HiFi-GAN, `torch.hub` `bshall/knn-vc`), a jako lżejsza metoda McAdams z losowym współczynnikiem (obie wymienia rozdz. 14);
@@ -16,7 +16,7 @@
 - **Analiza mowy widzi wynik analizy obrazu.** Pipeline przekazuje do `AudioAnalyzer.analyze` ścieżki twarzy i czasy klatek, bo WF-19 łączy mówcę z twarzą reportera widoczną podczas wypowiedzi.
 - **Render przetwarza dźwięk, gdy wybrano kategorię Głos.** Dekoduje ścieżkę dźwiękową, nakłada konwersję głosu i bip/ciszę, koduje w tym samym kodeku, z tą samą częstotliwością próbkowania, liczbą kanałów i zbliżoną przepływnością. Bez kategorii Głos dźwięk jest kopiowany pakietami jak w M3.
 
-**Tech stack:** faster-whisper, pyannote.audio, SpeechBrain, PyTorch (koła CPU z indeksu PyTorch), kNN-VC przez `torch.hub`, PyAV, numpy/scipy, Piper TTS (tylko testy), FastAPI, SQLAlchemy + Alembic.
+**Tech stack:** faster-whisper, sherpa-onnx, SpeechBrain, PyTorch (koła CPU z indeksu PyTorch), kNN-VC przez `torch.hub`, PyAV, numpy/scipy, Piper TTS (tylko testy), FastAPI, SQLAlchemy + Alembic.
 
 **Specyfikacja:** dokumentacja wymagań zespołu (poza repo).
 - **Wymagania:** WF-18, WF-19, WF-20, WF-21, WF-22 (C), WF-08 (kategoria Głos, T-04), WF-09 (profil z próbką głosu dla MP3), WF-42 (próbka głosu), NF-04, NF-05, NF-13 (część głosowa, test dymny), NF-22, NF-23.
@@ -38,7 +38,7 @@ Stan `main` na 741f43f. Co z M4 dotyczy M5:
 
 ## Decyzje zakresu i odstępstwa od specyfikacji
 
-- **Diaryzacja pyannote wymaga tokenu Hugging Face tylko przy budowie obrazu.** Model `speaker-diarization-community-1` jest udostępniany po akceptacji warunków na Hugging Face. `fetch` pobiera go z tokenem z sekretu budowania Dockera (`--secret id=hf_token`), a działający system ładuje go z `VELUM_MODELS_DIR` bez internetu. Bez tokenu `fetch` kończy się błędem z instrukcją (README). Gdy zespół nie może zaakceptować warunków, zamiennikiem jest `sherpa-onnx` z modelem segmentacji pyannote w ONNX (bez bramki) — decyzja przed Task 3.
+- **Diaryzacja przez sherpa-onnx zamiast pakietu pyannote.audio** (decyzja zespołu z 2026-12-09). Potok `pyannote/speaker-diarization-community-1` wymaga konta Hugging Face, akceptacji warunków i tokenu przy budowie obrazu. sherpa-onnx uruchamia ten sam model segmentacji pyannote (3.0, MIT) w ONNX, a grupowanie mówców robi na wektorach WeSpeaker ResNet34; modele są pobierane z wydań `k2-fsa/sherpa-onnx` na GitHubie, bez tokenu. Biblioteka ma własny onnxruntime w paczce `sherpa-onnx-core`, więc nie zmienia wersji `onnxruntime` z M4. Parametry: `FastClusteringConfig(num_clusters=-1, threshold=VELUM_DIARIZATION_THRESHOLD)` (domyślnie 0,5), `min_duration_on=0.3`, `min_duration_off=0.5`. Odstępstwo od rozdz. 14 (pyannote.audio) zapisane w `docs/decyzje/0002-modele-mowy.md`; rozpoznanie reportera po głosie nadal używa SpeechBrain ECAPA, jak w specyfikacji.
 - **Transkrypcja idzie fragmentami wyznaczonymi przez diaryzację.** Każda wypowiedź mówcy (tura) jest dzielona na fragmenty do 30 s, a dla każdego fragmentu:
   - język jest wykrywany przez `WhisperModel.detect_language` i zawężany do `pl` i `en` (WF-18: język dla każdego segmentu, WF-09: zmiana języka w trakcie nagrania); przy `language = pl` lub `en` w konfiguracji język jest narzucony;
   - transkrypcja ma `word_timestamps=True`, `vad_filter=False` (granice daje diaryzacja), `condition_on_previous_text=False` (halucynacje na długich nagraniach);
@@ -72,7 +72,7 @@ Stan `main` na 741f43f. Co z M4 dotyczy M5:
   - Formaty WAV, MP3, M4A/AAC, do 20 MB po zdekodowaniu z base64, do 10 min; dekodowanie PyAV z `BytesIO`.
   - Co najmniej 30 s mowy według Silero VAD, inaczej 422 „Próbka głosu musi zawierać co najmniej 30 s mowy”.
   - Wektor ECAPA (średnia z fragmentów mowy po 3 s, znormalizowana) szyfrowany kluczem `reporter-profiles` z AAD `id ‖ b"voice"`, żeby szyfrogramów twarzy i głosu nie dało się zamienić.
-- **Modele pobierane przy budowie obrazu** przez rozszerzone `python -m velum_engine.models fetch`: Whisper (`VELUM_WHISPER_MODEL`), pyannote, ECAPA, kNN-VC i cechy WavLM puli głosów docelowych (liczone przy pobraniu; nagrania LibriSpeech nie zostają w obrazie). Lokalnie `.models/` jak w M4; testy z modelami używają `VELUM_WHISPER_MODEL=tiny`.
+- **Modele pobierane przy budowie obrazu** przez rozszerzone `python -m velum_engine.models fetch`: Whisper (`VELUM_WHISPER_MODEL`), segmentacja i wektory mówców sherpa-onnx, ECAPA, kNN-VC i cechy WavLM puli głosów docelowych (liczone przy pobraniu; nagrania LibriSpeech nie zostają w obrazie). Lokalnie `.models/` jak w M4; testy z modelami używają `VELUM_WHISPER_MODEL=tiny`.
 - **PyTorch w wersji CPU** z indeksu `https://download.pytorch.org/whl/cpu` (`[tool.uv.index]` z `explicit = true` dla `torch` i `torchaudio`), bo wariant CUDA ma kilka GB, a zespół nie ma GPU. Wariant GPU jest poza M5 (jak w M4 pkt 1).
 - **Testowe nagrania mowy** powstają syntezą mowy Piper TTS (MIT; głosy `pl_PL-gosia-medium`, `pl_PL-darkman-medium`, `en_US-lessac-medium`, `en_US-ryan-medium`), pobieraną do `.models/test-voices` tylko w testach (`dev`). Znany tekst daje transkrypcję wzorcową, a różne głosy — mówców do diaryzacji i rozpoznania. Prawdziwe nagrania (Common Voice, zbiór klienta) są w M9.
 
@@ -82,9 +82,9 @@ Stan `main` na 741f43f. Co z M4 dotyczy M5:
 - **Reporter (WF-19, rozdz. 1.4):** mówca nierozpoznany = osoba postronna; reporterów może być kilku; reporter nie jest zmieniany ani wycinany poza danymi osobowymi z WF-20.
 - **Język (WF-09, WF-18):** tylko `pl` i `en`; `auto` wykrywa język dla każdego segmentu.
 - **Wynik (rozdz. 1.4, 7.3):** ten sam kontener i kodeki co wejście; obraz bez zmian względem M4; liczba klatek obrazu bez zmian.
-- **Niezaszyfrowane dane tylko w pamięci** (rozdz. 7.2): ani dźwięk, ani próbka głosu, ani transkrypcja nie trafiają na dysk w postaci jawnej. Modele faster-whisper, pyannote i SpeechBrain dostają tablice numpy, nigdy ścieżki do plików tymczasowych.
+- **Niezaszyfrowane dane tylko w pamięci** (rozdz. 7.2): ani dźwięk, ani próbka głosu, ani transkrypcja nie trafiają na dysk w postaci jawnej. Modele faster-whisper, sherpa-onnx i SpeechBrain dostają tablice numpy, nigdy ścieżki do plików tymczasowych.
 - **Profile i audyt (WF-42, WF-43):** każda operacja na próbce głosu trafia do audytu bez imienia i nazwiska reportera.
-- **Licencje (NF-23):** każda nowa paczka i model ma wpis w `docs/licencje.md` (pyannote community-1, WavLM, kNN-VC, LibriSpeech, Whisper, ECAPA, Piper — z zaznaczeniem, że Piper i jego głosy to tylko testy).
+- **Licencje (NF-23):** każda nowa paczka i model ma wpis w `docs/licencje.md` (segmentacja pyannote 3.0 i WeSpeaker z sherpa-onnx, WavLM, kNN-VC, LibriSpeech, Whisper, ECAPA, Piper — z zaznaczeniem, że Piper i jego głosy to tylko testy).
 - **Komunikaty po polsku.** Ruff (`check` i `format --check`) bez błędów. Małe commity w formacie Conventional Commits na gałęzi `feat/m5-audio`. W łańcuchach poleceń zawsze `set -o pipefail`.
 
 ## Przegląd ryzyk
@@ -108,28 +108,27 @@ Stan `main` na 741f43f. Co z M4 dotyczy M5:
   - `@dataclass(frozen=True) AudioSettings`:
     - `models_dir: Path`, `device: str = "cpu"`;
     - `whisper_model: str = "large-v3-turbo"`, `whisper_compute: str = "int8"`, `chunk_s: float = 30.0`;
-    - `voice_accept: float = 0.50`, `face_share: float = 0.80`, `asr_unsure: float = 0.30`;
+    - `diarization_threshold: float = 0.5`, `voice_accept: float = 0.50`, `face_share: float = 0.80`, `asr_unsure: float = 0.30`;
     - `voice_method: str = "knnvc"` (`knnvc` albo `mcadams`), `redaction_pad_ms: int = 40`;
     - `beep_hz: float = 1000.0`, `beep_dbfs: float = -12.0`, `crossfade_ms: int = 20`.
   - `SAMPLE_RATE = 16_000` (wejście modeli mowy).
 - Produkuje w `velum_engine.models`:
-  - `fetch(models_dir: Path, *, whisper: str = "large-v3-turbo", hf_token: str | None = None) -> None` — dodatkowo Whisper (`faster_whisper.download_model(whisper, output_dir=...)`), pyannote (`huggingface_hub.snapshot_download` do `models_dir/pyannote`), ECAPA (`models_dir/speechbrain/ecapa`), kNN-VC (`torch.hub.load(..., trust_repo=True)` z `TORCH_HOME = models_dir/torch`) oraz cechy puli głosów (`models_dir/knnvc/targets/<id>.pt`, 8 mówców LibriSpeech `test-clean`, po ok. 5 min mowy każdy);
-  - `whisper_dir(models_dir, name) -> Path`, `pyannote_dir(models_dir) -> Path`, `ecapa_dir(models_dir) -> Path`, `knnvc_targets(models_dir) -> list[Path]`;
+  - `fetch(models_dir: Path, *, whisper: str = "large-v3-turbo") -> None` — dodatkowo Whisper (`faster_whisper.download_model(whisper, output_dir=...)`), modele diaryzacji do `models_dir/sherpa` (`sherpa-onnx-pyannote-segmentation-3-0.tar.bz2` z wydania `speaker-segmentation-models`, rozpakowany `model.onnx`, oraz `wespeaker_en_voxceleb_resnet34_LM.onnx` z wydania `speaker-recongition-models` — pisownia nazwy wydania jak na GitHubie), ECAPA (`models_dir/speechbrain/ecapa`), kNN-VC (`torch.hub.load(..., trust_repo=True)` z `TORCH_HOME = models_dir/torch`) oraz cechy puli głosów (`models_dir/knnvc/targets/<id>.pt`, 8 mówców LibriSpeech `test-clean`, po ok. 5 min mowy każdy);
+  - `whisper_dir(models_dir, name) -> Path`, `segmentation_path(models_dir) -> Path`, `speaker_embedding_path(models_dir) -> Path`, `ecapa_dir(models_dir) -> Path`, `knnvc_targets(models_dir) -> list[Path]`;
   - `missing(models_dir: Path, *, whisper: str = "large-v3-turbo") -> list[str]` obejmuje modele mowy;
-  - CLI: `python -m velum_engine.models fetch <katalog> [--whisper NAZWA]`, token z `HF_TOKEN` albo pliku `/run/secrets/hf_token`.
+  - CLI: `python -m velum_engine.models fetch <katalog> [--whisper NAZWA]`.
 - Produkuje `engine/tests/conftest.py`: fixture `audio_models_dir` (pomija test, gdy brakuje modeli mowy, z komunikatem `python -m velum_engine.models fetch .models --whisper tiny`) i `tts` (`tts(text: str, voice: str) -> np.ndarray` 16 kHz mono, głosy Piper pobierane do `.models/test-voices`; test pomijany bez sieci i bez głosów).
 
 - [ ] **Krok 1:** testy:
   - `test_audio_settings_defaults`: wartości jak wyżej;
-  - `test_missing_lists_speech_models(tmp_path)`: pusty katalog → lista zawiera `whisper/tiny`, `pyannote`, `ecapa`, `knnvc`;
-  - `test_fetch_without_token_explains(tmp_path, monkeypatch)`: brak `HF_TOKEN` → `SystemExit` z komunikatem zawierającym „HF_TOKEN” i „speaker-diarization-community-1”;
+  - `test_missing_lists_speech_models(tmp_path)`: pusty katalog → lista zawiera `whisper/tiny`, `sherpa/segmentation`, `sherpa/embedding`, `ecapa`, `knnvc`;
   - `test_fetch_speech_is_idempotent` (`models`): drugi `fetch` nie zmienia `mtime` plików.
 - [ ] **Krok 2:** `uv run pytest engine/tests -q` → FAIL.
-- [ ] **Krok 3:** zależności silnika: `faster-whisper>=1.2`, `pyannote.audio>=4.2`, `speechbrain>=1.1`, `torch>=2.9` i `torchaudio` z indeksu CPU, `scipy>=1.14`; grupa `dev`: `piper-tts`. `uv lock`, `uv sync`. Sprawdź, że `uv lock` nie dokłada drugiej wersji `numpy` ani `onnxruntime`.
-- [ ] **Krok 4:** `fetch` i `missing` dla modeli mowy; `.env.example` z `VELUM_WHISPER_MODEL`, `VELUM_VOICE_METHOD`, `VELUM_VOICE_ACCEPT`.
-- [ ] **Krok 5:** `uv run python -m velum_engine.models fetch .models --whisper tiny` (z `HF_TOKEN`), potem `uv run pytest engine/tests -q` → PASS.
-- [ ] **Krok 6:** `docs/licencje.md`: faster-whisper (MIT), modele Whisper (MIT), CTranslate2 (MIT), pyannote.audio (MIT), `speaker-diarization-community-1` (licencja z karty modelu, warunki dostępu), SpeechBrain (Apache-2.0), ECAPA VoxCeleb (Apache-2.0), PyTorch (BSD-3), kNN-VC (MIT), WavLM (MIT), LibriSpeech (CC BY 4.0), Piper i głosy (MIT/licencje głosów; tylko testy), oraz zależności przechodnie pominięte w M4 (M4 pkt 9).
-- [ ] **Krok 7:** `docs/decyzje/`: `README.md` (format: kontekst, decyzja, skutki; identyfikatory wymagań według wersji dokumentacji wskazanej w 0003), `0001-modele-wizji.md` (RapidOCR, tablice z open-image-models, `VELUM_VISION_STRIDE`, licencja InsightFace, podział ścieżki twarzy), `0002-modele-mowy.md` (fragmenty z diaryzacji, `speech_segments.language`, rozpoznanie po twarzy bez wykrywania ruchu ust, kNN-VC/McAdams, wycinanie niezrozumiałych słów, PyTorch CPU), `0003-wersja-dokumentacji.md`.
+- [ ] **Krok 3:** zależności silnika: `faster-whisper>=1.2`, `sherpa-onnx>=2.0`, `speechbrain>=1.1`, `torch>=2.9` i `torchaudio` z indeksu CPU, `scipy>=1.14`; grupa `dev`: `piper-tts`. `uv lock`, `uv sync`. Sprawdź, że `uv lock` nie dokłada drugiej wersji `numpy` ani `onnxruntime`.
+- [ ] **Krok 4:** `fetch` i `missing` dla modeli mowy; `.env.example` z `VELUM_WHISPER_MODEL`, `VELUM_DIARIZATION_THRESHOLD`, `VELUM_VOICE_METHOD`, `VELUM_VOICE_ACCEPT`.
+- [ ] **Krok 5:** `uv run python -m velum_engine.models fetch .models --whisper tiny`, potem `uv run pytest engine/tests -q` → PASS.
+- [ ] **Krok 6:** `docs/licencje.md`: faster-whisper (MIT), modele Whisper (MIT), CTranslate2 (MIT), sherpa-onnx (Apache-2.0), segmentacja pyannote 3.0 (MIT), WeSpeaker ResNet34 VoxCeleb (licencja z karty modelu WeSpeaker — sprawdzić przy dodawaniu), SpeechBrain (Apache-2.0), ECAPA VoxCeleb (Apache-2.0), PyTorch (BSD-3), kNN-VC (MIT), WavLM (MIT), LibriSpeech (CC BY 4.0), Piper i głosy (MIT/licencje głosów; tylko testy), oraz zależności przechodnie pominięte w M4 (M4 pkt 9).
+- [ ] **Krok 7:** `docs/decyzje/`: `README.md` (format: kontekst, decyzja, skutki; identyfikatory wymagań według wersji dokumentacji wskazanej w 0003), `0001-modele-wizji.md` (RapidOCR, tablice z open-image-models, `VELUM_VISION_STRIDE`, licencja InsightFace, podział ścieżki twarzy), `0002-modele-mowy.md` (sherpa-onnx zamiast pyannote.audio, fragmenty z diaryzacji, `speech_segments.language`, rozpoznanie po twarzy bez wykrywania ruchu ust, kNN-VC/McAdams, wycinanie niezrozumiałych słów, PyTorch CPU), `0003-wersja-dokumentacji.md`.
 - [ ] **Krok 8:** commity: `build(engine): dodaj biblioteki rozpoznawania mowy, diaryzacji i konwersji głosu`, `feat(engine): dodaj ustawienia analizy mowy i pobieranie modeli mowy`, `test(engine): syntezuj nagrania mowy do testów`, `docs: uzupełnij listę licencji o modele mowy`, `docs: dodaj zapisy decyzji M4 i M5`.
 
 ### Task 2: kontrakt — język segmentu, prawdopodobieństwo słowa i wynik obrazu dla analizy mowy
@@ -167,7 +166,7 @@ Stan `main` na 741f43f. Co z M4 dotyczy M5:
   - `speech_spans(mono: np.ndarray, rate: int) -> list[tuple[int, int]]` — przedziały mowy w ms według Silero VAD z faster-whisper (`faster_whisper.vad.get_speech_timestamps`);
   - `uncovered(spans, turns, min_ms: int = 1000) -> list[tuple[int, int]]` — mowa poza turami, dłuższa niż `min_ms`.
 - Produkuje `velum_engine.audio.diarization`:
-  - `class Diarizer(settings: AudioSettings)` z `diarize(mono: np.ndarray, progress: Progress) -> list[Turn]`; potok ładowany z `pyannote_dir`, wejście jako `{"waveform": torch.from_numpy(mono)[None], "sample_rate": SAMPLE_RATE}`, postęp przez `hook` potoku (wywoływany także bez zmiany wartości, co najmniej co 10 s); etykiety mówców `S1`, `S2`, … w kolejności pierwszej wypowiedzi.
+  - `class Diarizer(settings: AudioSettings)` z `diarize(mono: np.ndarray, progress: Progress) -> list[Turn]`; `sherpa_onnx.OfflineSpeakerDiarization` z `OfflineSpeakerSegmentationPyannoteModelConfig(model=segmentation_path)` i `SpeakerEmbeddingExtractorConfig(model=speaker_embedding_path)` (`num_threads` z ustawień, `provider="cpu"`), parametry grupowania jak w sekcji decyzji; wejście `mono` (`float32`, 16 kHz); postęp przez `callback(processed, total)` metody `process` (zwraca 0); segmenty wyniku `sorted_by_start_time()` z `start`, `end` (s) i `speaker` (int); etykiety mówców `S1`, `S2`, … w kolejności pierwszej wypowiedzi.
 
 - [ ] **Krok 1:** testy:
   - `test_load_mono_resamples_and_mixes`: `make_media` z sinusem 440 Hz w stereo 48 kHz (rozszerz `make_media` o parametr `tone_hz`) → długość `≈ duration × 16000` (±1 ramka AAC), dominująca częstotliwość FFT 440 ± 5 Hz;
@@ -179,7 +178,7 @@ Stan `main` na 741f43f. Co z M4 dotyczy M5:
 - [ ] **Krok 2:** → FAIL.
 - [ ] **Krok 3:** implementacja.
 - [ ] **Krok 4:** → PASS.
-- [ ] **Krok 5:** commity: `feat(audio): dekoduj ścieżkę dźwiękową do pamięci i wykrywaj mowę`, `feat(audio): dziel nagranie na mówców (pyannote)`.
+- [ ] **Krok 5:** commity: `feat(audio): dekoduj ścieżkę dźwiękową do pamięci i wykrywaj mowę`, `feat(audio): dziel nagranie na mówców (sherpa-onnx)`.
 
 ### Task 4: transkrypcja z językiem segmentu
 
@@ -442,14 +441,14 @@ Stan `main` na 741f43f. Co z M4 dotyczy M5:
 **Pliki:**
 - Zmień: `deploy/backend.Dockerfile`, `docker-compose.yml` (sekret budowania), `README.md`, ten plan (sekcja „Realizacja”)
 
-- [ ] **Krok 1:** Dockerfile: `fetch` z `--mount=type=secret,id=hf_token`, `TORCH_HOME`, `HF_HUB_OFFLINE=1` w obrazie, `libsndfile1` jeśli wymagany; cechy puli głosów i modele czytelne dla `velum` (uid 1000). Rozmiar obrazu przed i po (do „Realizacji”).
-- [ ] **Krok 2:** `docker compose build` z `HF_TOKEN`, stos z nowym kluczem głównym; skrypt `httpx` poza repozytorium (jak w M4):
+- [ ] **Krok 1:** Dockerfile: `fetch` modeli mowy, `TORCH_HOME`, `HF_HUB_OFFLINE=1` w obrazie, `libsndfile1` jeśli wymagany; cechy puli głosów i modele czytelne dla `velum` (uid 1000). Rozmiar obrazu przed i po (do „Realizacji”).
+- [ ] **Krok 2:** `docker compose build`, stos z nowym kluczem głównym; skrypt `httpx` poza repozytorium (jak w M4):
   - profil z 3 zdjęciami i próbką 20 s → 422; z próbką 40 s → 201, `has_voice`; w bazie i na dysku brak nagrania (wyszukiwanie fragmentu bajtów, jak w M4);
   - T-23: zadanie MP3 z profilem bez głosu → odrzucone; z głosem → `do_przegladu`, po zatwierdzeniu wynik MP3 z tym samym kodekiem, częstotliwością i liczbą kanałów;
   - T-10 i T-24 jak w Task 12 na stosie; napisy SRT i TXT z `[usunięto]`;
   - T-04: tylko Głos → obraz bez masek;
   - postęp rośnie w trakcie analizy mowy, a `heartbeat_at` nie starzeje się ponad 60 s;
   - działający worker bez dostępu do internetu (`docker compose` z siecią `internal: true` dla workera w teście) przetwarza zadanie.
-- [ ] **Krok 3:** README: „Modele mowy” (token Hugging Face i akceptacja warunków pyannote, `docker build --secret`), „Próbka głosu reportera” (przykład `curl` działający w `sh`, `bash` i `zsh`), opis `VELUM_WHISPER_MODEL`, `VELUM_VOICE_METHOD`, `VELUM_VOICE_ACCEPT`, `VELUM_ASR_UNSURE`.
+- [ ] **Krok 3:** README: „Modele mowy” (pobierane przy budowie obrazu, bez tokenów), „Próbka głosu reportera” (przykład `curl` działający w `sh`, `bash` i `zsh`), opis `VELUM_WHISPER_MODEL`, `VELUM_VOICE_METHOD`, `VELUM_VOICE_ACCEPT`, `VELUM_ASR_UNSURE`.
 - [ ] **Krok 4:** sekcje „Realizacja” i „Do rozważenia później” w tym planie (co najmniej: pamięć renderu przy 3 zadaniach, wagi etapów postępu, wybór mówcy przez redaktora w M6, GPU dla Whispera i kNN-VC, pomiary NF-04, NF-05, NF-13 w M9).
 - [ ] **Krok 5:** commity: `build(deploy): wbuduj modele mowy w obraz workera`, `docs: opisz modele mowy, próbkę głosu i ustawienia analizy mowy`, `docs: uzupełnij plan M5 o realizację i weryfikację`.
