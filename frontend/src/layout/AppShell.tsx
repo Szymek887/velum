@@ -3,6 +3,13 @@ import { Link, NavLink, useNavigate } from 'react-router'
 import { useAuth } from '../auth/context'
 import { NAVIGATION, ROLE_LABEL } from '../auth/roles'
 import { Button } from '../components/Button'
+import { useJobNotifications } from '../notifications/useJobNotifications'
+
+/** Powiadomienia o zadaniach tylko dla ról, które je tworzą i przeglądają. */
+function JobNotifications() {
+  useJobNotifications()
+  return null
+}
 
 /** Górny pasek (szkic z rozdz. 8.2): znak i nazwa, nawigacja roli, użytkownik i „Wyloguj”. */
 export function AppShell({ children }: { children: ReactNode }) {
@@ -48,6 +55,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         )}
       </header>
+      {me && (me.role === 'operator' || me.role === 'redaktor') && <JobNotifications />}
       <main id="tresc" tabIndex={-1} className="content">
         {children}
       </main>

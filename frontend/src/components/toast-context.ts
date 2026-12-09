@@ -6,6 +6,8 @@ export interface ToastMessage {
   title: string
   description?: string
   tone?: ToastTone
+  /** Przycisk w komunikacie, np. przejście do zadania. */
+  action?: { label: string; onSelect: () => void }
 }
 
 export const ToastContext = createContext<(message: ToastMessage) => void>(() => undefined)

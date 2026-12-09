@@ -38,6 +38,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             {toast.description && (
               <RadixToast.Description className="toast-description">{toast.description}</RadixToast.Description>
             )}
+            {toast.action && (
+              <RadixToast.Action className="toast-action" altText={toast.action.label} onClick={toast.action.onSelect}>
+                {toast.action.label}
+              </RadixToast.Action>
+            )}
             <RadixToast.Close className="toast-close" aria-label="Zamknij powiadomienie">
               ×
             </RadixToast.Close>

@@ -635,6 +635,22 @@ textarea {
   cursor: pointer;
 }
 
+.toast-action {
+  justify-self: start;
+  margin-top: var(--s-2);
+  padding: var(--s-1) var(--s-3);
+  border: 1px solid var(--stol-tekst);
+  border-radius: var(--r-pole);
+  background: transparent;
+  color: var(--karta);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.toast-action:hover {
+  background: var(--stol-2);
+}
+
 .toast :focus-visible {
   outline-color: var(--sygnal);
 }
