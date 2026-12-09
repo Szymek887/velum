@@ -3,8 +3,9 @@ from fractions import Fraction
 
 import av
 import numpy as np
+import pytest
 
-from velum_engine.audio.signal import Turn, load_mono, speech_spans, uncovered
+from velum_engine.audio.signal import AudioTooLong, Turn, load_mono, speech_spans, uncovered
 from velum_engine.testing import make_media
 
 RATE = 16_000
@@ -74,3 +75,14 @@ def test_speech_spans_finds_speech(tts):
     start, end = spans[0]
     assert abs(start - 2000) <= 400
     assert abs(end - (2000 + len(speech) * 1000 // RATE)) <= 600
+
+
+def test_load_mono_stops_over_max_seconds():
+    buffer = io.BytesIO()
+    make_media(buffer, video=None, frames=75, fps=Fraction(25))  # 3 s
+    buffer.seek(0)
+
+    with pytest.raises(AudioTooLong):
+        load_mono(buffer, max_seconds=1)
+    buffer.seek(0)
+    assert abs(len(load_mono(buffer, max_seconds=10)) - 3 * RATE) <= 2048

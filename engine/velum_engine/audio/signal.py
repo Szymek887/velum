@@ -18,16 +18,30 @@ class Turn:
     end_ms: int
 
 
-def load_mono(source: BinaryIO, rate: int = SAMPLE_RATE) -> np.ndarray:
-    """Pierwsza ścieżka dźwiękowa jako mono ``float32`` w ``[-1, 1]`` o częstotliwości ``rate``."""
+class AudioTooLong(ValueError):
+    """Nagranie dłuższe niż limit podany w ``load_mono``."""
+
+
+def load_mono(
+    source: BinaryIO, rate: int = SAMPLE_RATE, max_seconds: float | None = None
+) -> np.ndarray:
+    """Pierwsza ścieżka dźwiękowa jako mono ``float32`` w ``[-1, 1]`` o częstotliwości ``rate``.
+
+    Gdy ``max_seconds`` jest podane, dekodowanie przerywa się z ``AudioTooLong``, gdy nagranie
+    jest dłuższe (nagłówek nie zawsze podaje czas)."""
     with av.open(source) as container:
         stream = container.streams.audio[0]
         resampler = av.AudioResampler(format="fltp", layout="mono", rate=rate)
         chunks: list[np.ndarray] = []
+        samples = 0
+        limit = None if max_seconds is None else int(max_seconds * rate)
         # Układ mono robi przeliczenie kanałów (suma z odpowiednimi wagami) w resamplerze.
         for frame in container.decode(stream):
             for converted in resampler.resample(frame):
                 chunks.append(converted.to_ndarray()[0])
+                samples += chunks[-1].shape[0]
+            if limit is not None and samples > limit:
+                raise AudioTooLong(f"Nagranie jest dłuższe niż {max_seconds:g} s")
         for converted in resampler.resample(None):
             chunks.append(converted.to_ndarray()[0])
     if not chunks:
