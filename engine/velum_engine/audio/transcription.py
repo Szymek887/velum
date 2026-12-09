@@ -31,6 +31,15 @@ def chunks(turns: list[Turn], max_ms: int) -> list[Turn]:
 class Transcriber:
     def __init__(self, settings: AudioSettings, model: WhisperModel | None = None) -> None:
         self._settings = settings
+        if model is None:
+            directory = whisper_dir(settings.models_dir, settings.whisper_model)
+            if not (directory / "model.bin").is_file():
+                raise FileNotFoundError(
+                    f"Brak modelu Whispera „{settings.whisper_model}” w {directory}. "
+                    "Zbuduj obraz ponownie z tą samą wartością VELUM_WHISPER_MODEL "
+                    "albo pobierz model poleceniem `python -m velum_engine.models fetch "
+                    f"<katalog> --whisper {settings.whisper_model}`."
+                )
         # Parametr ``model`` pozwala testom podstawić atrapę zamiast ładować wagi.
         self._model = model or WhisperModel(
             str(whisper_dir(settings.models_dir, settings.whisper_model)),

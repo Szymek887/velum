@@ -187,3 +187,15 @@ def test_transcript_matches_text(audio_models_dir, tts):
     hypothesis = _normalize(" ".join(w.text for s in segments for w in s.words))
     wer = _wer(_normalize(text), hypothesis)
     assert wer <= 0.35, f"WER={wer:.2f}, transkrypcja: {hypothesis}"
+
+
+def test_missing_whisper_model_explains_how_to_fix(tmp_path):
+    settings = AudioSettings(models_dir=tmp_path, whisper_model="large-v3-turbo")
+
+    with pytest.raises(FileNotFoundError) as error:
+        Transcriber(settings)
+
+    message = str(error.value)
+    assert "large-v3-turbo" in message
+    assert str(tmp_path) in message
+    assert "VELUM_WHISPER_MODEL" in message
