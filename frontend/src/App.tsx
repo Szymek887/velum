@@ -7,6 +7,7 @@ import { RequireRole } from './auth/RequireRole'
 import { homeFor } from './auth/roles'
 import { ToastProvider } from './components/Toast'
 import { AppShell } from './layout/AppShell'
+import { LoginPage } from './pages/auth/LoginPage'
 
 const EVERYONE: Role[] = ['operator', 'redaktor', 'admin', 'iod']
 
@@ -35,6 +36,7 @@ function NotFound() {
 }
 
 const routes: RouteObject[] = [
+  { path: '/logowanie', element: <LoginPage /> },
   {
     element: <Shell />,
     children: [

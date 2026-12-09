@@ -8,12 +8,15 @@ const OFFLINE = 'Brak połączenia z serwerem. Sprawdź sieć i spróbuj ponowni
 export class ApiError extends Error {
   readonly status: number
   readonly detail: string
+  /** Cała treść odpowiedzi (np. `locked_until` przy blokadzie konta). */
+  readonly data: unknown
 
-  constructor(status: number, detail: string) {
+  constructor(status: number, detail: string, data?: unknown) {
     super(detail)
     this.name = 'ApiError'
     this.status = status
     this.detail = detail
+    this.data = data
   }
 }
 
@@ -78,7 +81,7 @@ export async function apiFetch<T>(path: string, init: ApiInit = {}): Promise<T> 
     if (response.status === 401 && !path.startsWith('/api/auth/')) {
       window.dispatchEvent(new Event(UNAUTHORIZED_EVENT))
     }
-    throw new ApiError(response.status, detailOf(parsed) ?? NO_RESPONSE)
+    throw new ApiError(response.status, detailOf(parsed) ?? NO_RESPONSE, parsed)
   }
   return parsed as T
 }

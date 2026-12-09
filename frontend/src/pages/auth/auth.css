@@ -1,0 +1,121 @@
+/* Logowanie: wąski pas Stołu z nazwą na pasku maski, formularz na Papierze. */
+
+.auth {
+  display: grid;
+  grid-template-columns: minmax(22rem, 32%) 1fr;
+  min-height: 100vh;
+}
+
+.auth-side {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: var(--s-4);
+  padding: var(--s-7) var(--s-6);
+  background: var(--stol);
+  color: var(--stol-tekst);
+}
+
+.auth-brand {
+  margin: 0;
+}
+
+/* Jedyny odważny element: nazwa na pasku zaczernienia. */
+.auth-bar {
+  display: inline-block;
+  padding: var(--s-2) var(--s-5) var(--s-2) var(--s-4);
+  background: var(--sygnal);
+  color: var(--tusz);
+  font-size: 3.0625rem;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+
+.auth-tagline {
+  max-width: 24ch;
+  margin: 0;
+  font-size: var(--t-20);
+  line-height: 1.4;
+}
+
+.auth-main {
+  display: flex;
+  align-items: center;
+  padding: var(--s-7) clamp(var(--s-6), 8vw, 8rem);
+}
+
+.auth-form {
+  width: 100%;
+  max-width: 28rem;
+}
+
+.auth-form h1 {
+  font-size: var(--t-31);
+}
+
+.auth-form h1:focus {
+  outline: none;
+}
+
+.auth-form > .field,
+.auth-form > .notice,
+.auth-form > .totp-setup,
+.auth-form > .steps {
+  margin-bottom: var(--s-5);
+}
+
+.auth-form .field + .field {
+  margin-top: 0;
+}
+
+.auth-form > .btn {
+  min-width: 10rem;
+}
+
+.field-code .input {
+  max-width: 10rem;
+  font-family: var(--font-mono);
+  font-size: var(--t-25);
+  letter-spacing: 0.3em;
+}
+
+.steps {
+  margin: 0;
+  padding-left: 1.25rem;
+}
+
+.steps li + li {
+  margin-top: var(--s-2);
+}
+
+.totp-setup {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-5);
+}
+
+.totp-qr {
+  flex: none;
+  width: 11rem;
+  height: 11rem;
+  background: #fff;
+  border: 1px solid var(--linia);
+}
+
+.totp-qr-empty {
+  display: grid;
+  place-items: center;
+  color: var(--tusz-2);
+  font-size: var(--t-14);
+}
+
+.totp-secret .field-label {
+  margin-bottom: var(--s-1);
+}
+
+.totp-secret-value {
+  font-size: var(--t-20);
+  word-spacing: 0.25em;
+  user-select: all;
+}

@@ -40,6 +40,11 @@ export function formatSize(bytes: number): string {
   return `${oneDecimal.format(shown)} ${units[unit]}`
 }
 
+/** `14:05` w czasie warszawskim. */
+export function formatTime(iso: string | Date): string {
+  return timeFormat.format(typeof iso === 'string' ? new Date(iso) : iso)
+}
+
 /** `9 grudnia 2026, 14:05` w czasie warszawskim. */
 export function formatDateTime(iso: string | Date): string {
   const date = typeof iso === 'string' ? new Date(iso) : iso

@@ -6,6 +6,8 @@ export type AuthStatus = 'loading' | 'anonymous' | 'authenticated' | 'error'
 export interface AuthState {
   me: Me | null
   status: AuthStatus
+  /** Sesja wygasła w trakcie pracy (401 z API), a nie została zakończona przyciskiem. */
+  expired: boolean
   /** Ponowne pobranie sesji (np. po zakończeniu logowania). */
   refresh: () => Promise<void>
   logout: () => Promise<void>
