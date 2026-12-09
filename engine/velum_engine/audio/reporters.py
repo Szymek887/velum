@@ -52,19 +52,45 @@ def _overlap(first: list[Interval], second: list[Interval]) -> int:
     return total
 
 
-def face_shares(turns: list[Turn], visual: VisualContext) -> dict[str, float]:
-    """Udział czasu mowy każdego mówcy, w którym widoczna jest twarz reportera."""
-    visible = _visible_intervals(visual)
+# Reguła twarzy porównuje kandydata z innymi mówcami, więc wymaga co najmniej dwóch mówców
+# z istotnym czasem mowy: każdy co najmniej ``MIN_SPEAKER_MS`` i ``MIN_SPEAKER_FRACTION``
+# całej mowy. 3 s to długość krótkiej odpowiedzi; 10% odrzuca pomyłki diaryzacji (kilka
+# sekund odłamanych od głównego mówcy w długim nagraniu).
+MIN_SPEAKER_MS = 3000
+MIN_SPEAKER_FRACTION = 0.10
+
+
+def _speech(turns: list[Turn]) -> dict[str, list[Interval]]:
+    """Złączone przedziały mowy każdego mówcy."""
     by_speaker: dict[str, list[Interval]] = {}
     for turn in turns:
         if turn.end_ms > turn.start_ms:
             by_speaker.setdefault(turn.speaker, []).append((turn.start_ms, turn.end_ms))
-    shares: dict[str, float] = {}
-    for speaker, spans in by_speaker.items():
-        merged = _merge(spans)
-        total = sum(end - start for start, end in merged)
-        shares[speaker] = _overlap(merged, visible) / total
-    return shares
+    return {speaker: _merge(spans) for speaker, spans in by_speaker.items()}
+
+
+def _length(spans: list[Interval]) -> int:
+    return sum(end - start for start, end in spans)
+
+
+def face_shares(turns: list[Turn], visual: VisualContext) -> dict[str, float]:
+    """Udział czasu mowy każdego mówcy, w którym widoczna jest twarz reportera."""
+    visible = _visible_intervals(visual)
+    return {
+        speaker: _overlap(spans, visible) / _length(spans)
+        for speaker, spans in _speech(turns).items()
+    }
+
+
+def _significant(turns: list[Turn]) -> set[str]:
+    """Mówcy z istotnym czasem mowy (``MIN_SPEAKER_MS`` i ``MIN_SPEAKER_FRACTION``)."""
+    lengths = {speaker: _length(spans) for speaker, spans in _speech(turns).items()}
+    total = sum(lengths.values())
+    return {
+        speaker
+        for speaker, length in lengths.items()
+        if length >= MIN_SPEAKER_MS and length >= MIN_SPEAKER_FRACTION * total
+    }
 
 
 def _by_voice(
@@ -92,12 +118,19 @@ def _by_face(
     jego udział widoczności ``>= face_share``. Zostaje reporterem, gdy żaden inny mówca (także
     rozpoznany po głosie) nie spełnia pierwszego warunku i wszyscy inni mają udział co najwyżej
     ``0,5`` udziału kandydata. Gdy pierwszy warunek spełnia kilku mówców (np. ujęcie z dwiema
-    osobami), reguła nie rozstrzyga: nikt nie jest reporterem (zasada ostrożności)."""
+    osobami), reguła nie rozstrzyga: nikt nie jest reporterem (zasada ostrożności).
+
+    Porównanie ma sens tylko z innym mówcą, który mówił dość długo (``_significant``): przy
+    jednym mówcy w diaryzacji twarz reportera w kadrze może towarzyszyć rozmówcy spoza kadru,
+    więc reguła nie rozstrzyga (rozpoznanie po próbce głosu działa nadal)."""
     shares = face_shares(turns, visual)
     passing = [s for s, share in shares.items() if share >= settings.face_share]
     if len(passing) != 1 or passing[0] in voice_matched:
         return set()
     candidate = passing[0]
+    significant = _significant(turns)
+    if candidate not in significant or not significant - {candidate}:
+        return set()
     limit = 0.5 * shares[candidate]
     if any(share > limit for s, share in shares.items() if s != candidate):
         return set()

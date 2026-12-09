@@ -116,7 +116,48 @@ def test_no_profiles_no_reporters():
 
 
 def test_speaker_with_several_turns_uses_total_time():
-    turns = [Turn("S1", 0, 2000), Turn("S2", 2000, 3000), Turn("S1", 3000, 5000)]
-    visual = context(visible(range(0, 20)), visible(range(30, 50)))
+    turns = [Turn("S1", 0, 2000), Turn("S2", 2000, 5000), Turn("S1", 5000, 7000)]
+    visual = context(visible(range(0, 20)), visible(range(50, 70)))
 
     assert reporter_speakers(turns, {}, [profile(1, None)], visual, SETTINGS) == {"S1"}
+
+
+def test_single_speaker_is_not_reporter_by_face():
+    # Jeden mówca w diaryzacji: twarz reportera w kadrze nie dowodzi, że to on mówi (rozmówca
+    # spoza kadru, reporter słucha); reguła twarzy nie ma z kim porównać.
+    visual = context(visible(range(0, 90)))
+
+    assert (
+        reporter_speakers([Turn("S1", 0, 9000)], {"S1": None}, [profile(1, None)], visual, SETTINGS)
+        == set()
+    )
+
+
+def test_other_speaker_with_too_little_speech_does_not_count():
+    # S2 mówi 1 s (< 3 s): porównanie z nim jest za słabe, więc reguła nie rozstrzyga.
+    turns = [Turn("S1", 0, 8000), Turn("S2", 8500, 9500)]
+    visual = context(visible(range(0, 80)))
+
+    assert (
+        reporter_speakers(turns, {"S1": None, "S2": None}, [profile(1, None)], visual, SETTINGS)
+        == set()
+    )
+
+
+def test_other_speaker_below_tenth_of_speech_does_not_count():
+    # S2 mówi 3 s, ale to mniej niż 10% całej mowy (40 s).
+    turns = [Turn("S1", 0, 37_000), Turn("S2", 37_000, 40_000)]
+    visual = context(visible(range(0, 370)), frames=400)
+
+    assert (
+        reporter_speakers(turns, {"S1": None, "S2": None}, [profile(1, None)], visual, SETTINGS)
+        == set()
+    )
+
+
+def test_single_speaker_still_recognised_by_voice():
+    turns = [Turn("S1", 0, 9000)]
+
+    assert reporter_speakers(
+        turns, {"S1": unit(1)}, [profile(1, unit(1))], NO_VISUAL, SETTINGS
+    ) == {"S1"}
