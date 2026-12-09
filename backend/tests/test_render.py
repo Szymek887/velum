@@ -16,7 +16,10 @@ from velum_engine.analyzers import NullVideoAnalyzer
 from velum_engine.contract import (
     NO_VISUAL,
     AnalysisResult,
+    AudioCodec,
     Box,
+    Category,
+    Container,
     Language,
     TrackCategory,
     VideoCodec,
@@ -280,9 +283,9 @@ class RecordingVoice:
         return np.zeros_like(mono16k)
 
 
-def _analyzed_and_approved(db, vault, owner, **overrides) -> Job:
+def _analyzed_and_approved(db, vault, owner, media=None, **overrides) -> Job:
     buf = io.BytesIO()
-    make_media(buf, frames=50)
+    make_media(buf, **{"frames": 50, **(media or {})})
     buf.seek(0)
     info = probe(buf)
     job = make_job(
@@ -350,3 +353,42 @@ def test_render_without_voice_category_has_no_subtitles(db, vault, owner, tmp_pa
     result = db.get(ResultFile, job.id)
     assert result.subtitles_path is None
     assert not list((tmp_path / result.path).parent.glob("result.s*"))
+
+
+def test_render_mp3_with_voice_keeps_audio_parameters(db, vault, owner, tmp_path):
+    # T-23 w workerze: MP3 z kategorią Głos jest kodowane ponownie tym samym kodekiem,
+    # z tą samą częstotliwością próbkowania i liczbą kanałów, a napisy są zapisane.
+    media = {"fmt": "mp3", "video": None, "audio": "libmp3lame", "audio_rate": 44_100}
+    job = _analyzed_and_approved(
+        db,
+        vault,
+        owner,
+        media=media,
+        source="audio.mp3",
+        container=Container.MP3,
+        video_codec=VideoCodec.BRAK,
+        audio_codec=AudioCodec.MP3,
+        width=None,
+        height=None,
+        categories=[Category.GLOS.value],
+    )
+    voice = RecordingVoice()
+
+    processing.run_render(db, vault, job.id, 2, voice=lambda settings: voice)
+
+    db.expire_all()
+    assert db.get(Job, job.id).status == JobStatus.GOTOWE
+    result = db.get(ResultFile, job.id)
+    assert result.filename.endswith(".mp3")
+    with av.open(str(tmp_path / result.path)) as container:
+        assert not container.streams.video
+        stream = container.streams.audio[0]
+        assert (stream.codec_context.name, stream.sample_rate, stream.channels) == (
+            "mp3",
+            44_100,
+            2,
+        )
+    srt = tmp_path / result.subtitles_path
+    assert "[usunięto]" in srt.read_text(encoding="utf-8")
+    assert "[usunięto]" in srt.with_suffix(".txt").read_text(encoding="utf-8")
+    assert set(voice.speakers) == {"SPEAKER_00"}
