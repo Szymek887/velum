@@ -76,28 +76,67 @@ def _to_samples(ms: int, rate: int, length: int) -> int:
     return min(max(ms * rate // 1000, 0), length)
 
 
-def _convert_interval(
-    out: np.ndarray,
-    source: np.ndarray,
-    rate: int,
-    speaker: str,
-    begin: int,
-    end: int,
-    converter: VoiceConverter,
-    fade: int,
-) -> None:
+def _convert(
+    source: np.ndarray, rate: int, speaker: str, begin: int, end: int, converter: VoiceConverter
+) -> np.ndarray:
+    """Mowa mówcy w ``[begin, end)`` po zmianie głosu: mono o długości przedziału."""
     mono = source[:, begin:end].mean(axis=0, dtype=np.float32)
     converted = converter.convert(_resample(mono, rate, SAMPLE_RATE), speaker)
-    converted = np.clip(
-        _fit(_resample(np.asarray(converted, np.float32), SAMPLE_RATE, rate), end - begin), -1, 1
-    )
-    weight = np.ones(end - begin, np.float32)
-    fade = min(fade, (end - begin) // 2)
-    if fade:
-        ramp = np.linspace(0.0, 1.0, fade, endpoint=False, dtype=np.float32)
-        weight[:fade] = ramp
-        weight[-fade:] = ramp[::-1]
-    out[:, begin:end] = out[:, begin:end] * (1 - weight) + converted * weight
+    resampled = _resample(np.asarray(converted, np.float32), SAMPLE_RATE, rate)
+    return np.clip(_fit(resampled, end - begin), -1, 1)
+
+
+def _pieces(intervals: list[tuple[int, int]]) -> list[tuple[int, int, int]]:
+    """Rozłączne kawałki (początek, koniec, numer przedziału) pokrywające sumę przedziałów.
+
+    Gdy przedziały dwóch mówców się nakładają, nakładanie bierze mówca, który zaczął
+    później (dostaje swój głos zastępczy); ten sam kawałek nigdy nie zostaje oryginałem."""
+    points = sorted({p for interval in intervals for p in interval})
+    pieces: list[tuple[int, int, int]] = []
+    for left, right in zip(points, points[1:], strict=False):
+        active = [i for i, (b, e) in enumerate(intervals) if b <= left and e >= right]
+        if not active:
+            continue
+        chosen = max(active, key=lambda i: (intervals[i][0], i))
+        if pieces and pieces[-1][1] == left and pieces[-1][2] == chosen:
+            pieces[-1] = (pieces[-1][0], right, chosen)
+        else:
+            pieces.append((left, right, chosen))
+    return pieces
+
+
+def _write_converted(
+    out: np.ndarray,
+    intervals: list[tuple[int, int]],
+    converted: list[np.ndarray],
+    fade: int,
+) -> None:
+    """Wpisuje zmieniony głos w ciągłe odcinki mowy osób postronnych.
+
+    Wejście i wyjście z odcinka to narastanie i opadanie samego zmienionego głosu od ciszy
+    (``fade`` próbek wewnątrz odcinka), a nie przejście z oryginału: oryginalny głos osoby
+    postronnej nigdy nie zostaje w jej przedziale, a fragmenty poza nim (np. sam reporter)
+    pozostają bit w bit. Sąsiadujące kawałki różnych mówców łączą się bez narastania."""
+    runs: list[list[tuple[int, int, int]]] = []
+    for piece in _pieces(intervals):
+        if runs and runs[-1][-1][1] == piece[0]:
+            runs[-1].append(piece)
+        else:
+            runs.append([piece])
+    for run in runs:
+        begin, end = run[0][0], run[-1][1]
+        wet = np.concatenate(
+            [
+                converted[i][left - intervals[i][0] : right - intervals[i][0]]
+                for left, right, i in run
+            ]
+        )
+        ramp = min(fade, (end - begin) // 2)
+        if ramp:
+            up = np.linspace(0.0, 1.0, ramp, endpoint=False, dtype=np.float32)
+            wet[:ramp] *= up
+            wet[-ramp:] *= up[::-1]
+        out[:, begin:end] = wet
 
 
 def _beep(length: int, rate: int, settings: AudioSettings) -> np.ndarray:
@@ -129,13 +168,16 @@ def apply(
     out = samples.copy()
     length = samples.shape[1]
     fade = settings.crossfade_ms * rate // 1000
+    intervals: list[tuple[int, int]] = []
+    converted: list[np.ndarray] = []
     for done, (speaker, start, stop) in enumerate(edit.converted):
         begin, end = _to_samples(start, rate, length), _to_samples(stop, rate, length)
-        if end > begin:
-            assert converter is not None
-            _convert_interval(out, samples, rate, speaker, begin, end, converter, fade)
+        if end > begin and converter is not None:
+            intervals.append((begin, end))
+            converted.append(_convert(samples, rate, speaker, begin, end, converter))
         if progress:
             progress((done + 1) / len(edit.converted))
+    _write_converted(out, intervals, converted, fade)
     for start, stop in edit.redacted:
         begin, end = _to_samples(start, rate, length), _to_samples(stop, rate, length)
         if end <= begin:
@@ -195,24 +237,18 @@ def add_encoder(out, codec: AudioCodec, audio: DecodedAudio):
     return stream
 
 
-def encode_audio(
-    out,
-    stream,
-    samples: np.ndarray,
-    lead: int,
-    progress: Callable[[float], None] | None = None,
-) -> None:
+def encode_audio(stream, samples: np.ndarray, lead: int) -> list:
     """Koduje ``samples`` ramkami o długości ``frame_size`` enkodera, z czasem w próbkach
-    (pierwsza próbka w chwili ``lead``), i opróżnia enkoder."""
+    (pierwsza próbka w chwili ``lead``), i opróżnia enkoder. Zwraca skompresowane pakiety
+    (małe), które wywołujący miesza z obrazem według czasu."""
     context = stream.codec_context
     size = context.frame_size or 1024
-    total = samples.shape[1]
-    for offset in range(0, total, size):
+    packets: list = []
+    for offset in range(0, samples.shape[1], size):
         chunk = np.ascontiguousarray(samples[:, offset : offset + size])
         frame = av.AudioFrame.from_ndarray(chunk, format="fltp", layout=context.layout.name)
         frame.sample_rate, frame.pts = context.sample_rate, lead + offset
         frame.time_base = Fraction(1, context.sample_rate)
-        out.mux(stream.encode(frame))
-        if progress and (offset // size) % 64 == 0:
-            progress(offset / total)
-    out.mux(stream.encode())
+        packets.extend(stream.encode(frame))
+    packets.extend(stream.encode())
+    return packets

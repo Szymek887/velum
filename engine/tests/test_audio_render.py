@@ -130,7 +130,24 @@ def test_reporter_only_untouched():
     assert np.array_equal(out[0], out[1])
 
 
-def test_conversion_is_crossfaded_at_boundaries():
+class ZeroConverter:
+    def convert(self, mono16k: np.ndarray, speaker: str) -> np.ndarray:
+        return np.zeros_like(mono16k)
+
+
+def test_bystander_span_is_fully_converted_no_original_left():
+    samples = _tone(300, 2)
+    edit = AudioEdit((), (("S2", 500, 1500),), AudioRedaction.BIP)
+
+    out = apply(samples, RATE, edit, ZeroConverter(), SETTINGS)
+
+    assert np.array_equal(out[:, : _ms(500)], samples[:, : _ms(500)])
+    assert np.array_equal(out[:, _ms(1500) :], samples[:, _ms(1500) :])
+    # Zerowy konwerter: w całym przedziale osoby postronnej nie zostaje ani próbka oryginału.
+    assert not out[:, _ms(500) : _ms(1500)].any()
+
+
+def test_converted_voice_fades_in_from_silence_without_original():
     samples = _tone(300, 2)
     out = apply(
         samples,
@@ -139,10 +156,42 @@ def test_conversion_is_crossfaded_at_boundaries():
         InvertingConverter(),
         SETTINGS,
     )
-    assert np.array_equal(out[:, : _ms(500)], samples[:, : _ms(500)])
-    # Na samej granicy jeszcze oryginał, 20 ms dalej już konwersja.
-    assert out[0, _ms(500)] == pytest.approx(samples[0, _ms(500)], abs=1e-4)
-    assert out[0, _ms(520) + 50] == pytest.approx(-samples[0, _ms(520) + 50], abs=0.01)
+    assert out[0, _ms(500)] == 0
+    middle = slice(_ms(600), _ms(1400))
+    assert np.allclose(out[0, middle], -samples[0, middle], atol=0.01)
+    # Narastanie to sam zmieniony głos (faza odwrócona), bez domieszki oryginału.
+    ramp = slice(_ms(500), _ms(520))
+    assert (out[0, ramp] * samples[0, ramp] <= 1e-9).all()
+
+
+def test_adjacent_bystanders_leave_no_original_at_handover():
+    samples = _tone(300, 3)
+    edit = AudioEdit((), (("S2", 0, 1000), ("S3", 1000, 2000)), AudioRedaction.BIP)
+
+    out = apply(samples, RATE, edit, ZeroConverter(), SETTINGS)
+
+    assert not out[:, : _ms(2000)].any()
+    assert np.array_equal(out[:, _ms(2000) :], samples[:, _ms(2000) :])
+
+
+def test_overlapping_bystanders_use_later_speaker_voice():
+    class Tag:
+        def convert(self, mono16k, speaker):
+            return np.full_like(mono16k, 0.1 if speaker == "S2" else 0.2)
+
+    edit = AudioEdit((), (("S2", 0, 2000), ("S3", 1000, 1500)), AudioRedaction.BIP)
+    out = apply(_tone(300, 3), RATE, edit, Tag(), SETTINGS)
+    assert out[0, _ms(300)] == pytest.approx(0.1, abs=1e-3)
+    assert out[0, _ms(1250)] == pytest.approx(0.2, abs=1e-3)
+    assert out[0, _ms(1800)] == pytest.approx(0.1, abs=1e-3)
+
+
+def test_very_short_bystander_interval_is_fully_converted():
+    samples = _tone(300, 1)
+    for length in (5, 15, 39):
+        edit = AudioEdit((), (("S2", 500, 500 + length),), AudioRedaction.BIP)
+        out = apply(samples, RATE, edit, ZeroConverter(), SETTINGS)
+        assert not out[:, _ms(500) : _ms(500 + length)].any(), length
 
 
 def test_conversion_resamples_for_input_rate():
