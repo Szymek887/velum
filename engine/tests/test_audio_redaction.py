@@ -162,7 +162,7 @@ def _tone(start_ms, end_ms, total_ms=3000, rate=16_000):
 
 def test_redacted_word_end_extends_over_trailing_speech_energy():
     # Whisper skraca koniec ostatniego słowa (np. „-ście” liczebnika): wycięcie sięga do końca
-    # energii mowy, ale nie dalej niż limit i nie w następne słowo.
+    # energii mowy, ale nie dalej niż limit.
     word = Word("15", 1000, 1200, is_pii=True, redacted=True)
     segment = SpeechSegment("S2", False, 900, 2000, [word, Word("w", 1550, 1700)])
 
@@ -171,16 +171,14 @@ def test_redacted_word_end_extends_over_trailing_speech_energy():
     assert 1480 <= word.end_ms <= 1510
 
 
-def test_word_end_extension_is_limited_and_stops_at_next_word():
-    capped = Word("a", 1000, 1100, redacted=True)
-    follow = SpeechSegment("S2", False, 900, 2900, [capped])
-    extend_word_ends([follow], _tone(1000, 2800), SETTINGS)
-    assert capped.end_ms == 1100 + MAX_TAIL_MS
+def test_word_end_extension_is_limited():
+    # Czasy słów Whispera przylegają do siebie, więc następne słowo nie jest granicą.
+    word = Word("a", 1000, 1100, redacted=True)
+    segment = SpeechSegment("S2", False, 900, 2900, [word, Word("b", 1100, 1400)])
 
-    blocked = Word("a", 1000, 1100, redacted=True)
-    segment = SpeechSegment("S2", False, 900, 2900, [blocked, Word("b", 1300, 1400)])
     extend_word_ends([segment], _tone(1000, 2800), SETTINGS)
-    assert blocked.end_ms == 1300
+
+    assert word.end_ms == 1100 + MAX_TAIL_MS
 
 
 def test_word_end_extension_skips_unredacted_and_silence():
@@ -201,3 +199,15 @@ def test_word_end_extension_does_not_enter_other_speakers_speech():
     extend_word_ends([guest, reporter], _tone(1000, 2000), SETTINGS)
 
     assert word.end_ms == 1250
+
+
+def test_word_end_extension_bridges_short_gap_but_not_long_one():
+    x = _tone(1000, 1300) + _tone(1380, 1600)  # przerwa 80 ms
+    word = Word("a", 1000, 1200, redacted=True)
+    extend_word_ends([SpeechSegment("S2", False, 900, 2000, [word])], x, SETTINGS)
+    assert 1590 <= word.end_ms <= 1610
+
+    y = _tone(1000, 1300) + _tone(1500, 1800)  # przerwa 200 ms
+    word = Word("a", 1000, 1200, redacted=True)
+    extend_word_ends([SpeechSegment("S2", False, 900, 2000, [word])], y, SETTINGS)
+    assert 1290 <= word.end_ms <= 1310

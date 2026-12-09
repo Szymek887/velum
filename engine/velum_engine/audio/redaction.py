@@ -123,9 +123,17 @@ def redacted_spans(segments: list[SpeechSegment], pad_ms: int) -> list[tuple[int
 
 # Najdalej, o ile przesuwamy koniec słowa za jego czas z Whispera (ms), próg energii ramki
 # względem szczytu słowa (dB) i długość ramki (ms).
-MAX_TAIL_MS = 400
+MAX_TAIL_MS = 500
 TAIL_FLOOR_DB = -30.0
 _FRAME_MS = 10
+# Najdłuższa cichsza przerwa (w ramkach) wewnątrz ogona słowa.
+MAX_GAP_FRAMES = 10
+
+
+def _peak_rms(x: np.ndarray, frame: int) -> float:
+    """Największa wartość skuteczna ramki (szczyt próbki zawyżałby próg o współczynnik szczytu)."""
+    count = max(len(x) // frame, 1)
+    return float(np.sqrt((x[: count * frame].reshape(count, -1) ** 2).mean(axis=1)).max())
 
 
 def extend_word_ends(
@@ -134,24 +142,31 @@ def extend_word_ends(
     """Wydłuża koniec wyciętych słów o ciągłą energię mowy, która następuje zaraz po nim.
 
     Whisper często skraca koniec słowa (np. końcówkę liczebnika), a wystający kawałek zostałby
-    słyszalny. Koniec nie wychodzi poza ``MAX_TAIL_MS``, następne słowo ani mowę innego mówcy."""
+    słyszalny. Koniec nie wychodzi poza ``MAX_TAIL_MS`` ani w mowę innego mówcy. Następnego
+    słowa tego mówcy nie szanuje: czasy słów Whispera przylegają do siebie, więc nie wskazują,
+    gdzie kończy się energia słowa, a pozostawiony kawałek danej osobowej jest groźniejszy niż
+    sąsiedniego słowa."""
     frame = SAMPLE_RATE * _FRAME_MS // 1000
     for segment in segments:
         _, high = _bounds(segment, segments)
-        for index, word in enumerate(segment.words):
+        for word in segment.words:
             if not word.redacted:
                 continue
             limit = min(word.end_ms + MAX_TAIL_MS, high)
-            if index + 1 < len(segment.words):
-                limit = min(limit, max(word.end_ms, segment.words[index + 1].start_ms))
             body = mono[word.start_ms * SAMPLE_RATE // 1000 : word.end_ms * SAMPLE_RATE // 1000]
             if limit <= word.end_ms or body.size == 0:
                 continue
-            floor = float(np.abs(body).max()) * 10 ** (TAIL_FLOOR_DB / 20)
-            end = word.end_ms
-            while end + _FRAME_MS <= limit:
-                chunk = mono[end * SAMPLE_RATE // 1000 : end * SAMPLE_RATE // 1000 + frame]
-                if chunk.size == 0 or float(np.sqrt(np.mean(chunk**2))) <= floor:
+            floor = _peak_rms(body, frame) * 10 ** (TAIL_FLOOR_DB / 20)
+            end, quiet, position = word.end_ms, 0, word.end_ms
+            while position + _FRAME_MS <= limit and quiet < MAX_GAP_FRAMES:
+                chunk = mono[
+                    position * SAMPLE_RATE // 1000 : position * SAMPLE_RATE // 1000 + frame
+                ]
+                position += _FRAME_MS
+                if chunk.size == 0:
                     break
-                end += _FRAME_MS
+                if float(np.sqrt(np.mean(chunk**2))) > floor:
+                    end, quiet = position, 0
+                else:
+                    quiet += 1  # przerwa wewnątrz słowa (zwarcie, szczelina) nie kończy ogona
             word.end_ms = end
