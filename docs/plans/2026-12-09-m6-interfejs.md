@@ -237,16 +237,16 @@ M5 powstaje równolegle na osobnej gałęzi. Punkty styku i kolejność przy sca
   - zapis aktualizuje `first_frame` i `last_frame`.
 - `Action`: `JOB_REVIEW_OPENED = "job.review_opened"`, `JOB_CORRECTED = "job.corrected"`.
 
-- [ ] **Krok 1:** testy:
+- [x] **Krok 1:** testy:
   - `test_word_edited_defaults_false`;
   - `test_save_result_sets_frame_range`;
   - `test_replace_boxes_updates_range_and_ciphertext` (szyfrogram inny, `first_frame`/`last_frame` nowe);
   - `test_migrations_single_head` (skrypt Alembic ma jedną głowę);
   - `test_upgrade_downgrade_0006` (na Postgresie z fixture `db`).
-- [ ] **Krok 2:** `uv run pytest backend/tests/test_review_models.py backend/tests/test_migrations.py -q` → FAIL.
-- [ ] **Krok 3:** implementacja; migracja wypełnia `first_frame`/`last_frame` istniejących ścieżek zerami tylko wtedy, gdy nie da się ich wyliczyć bez klucza (dane z M4 na stosach deweloperskich: ścieżki są przeliczane przez `save_result` przy następnej analizie, a stare zadania mają tylko listę bez zakresów).
-- [ ] **Krok 4:** → PASS.
-- [ ] **Krok 5:** commity: `feat(engine): oznaczaj słowa zmienione przez redaktora`, `feat(db): dodaj pola przeglądu, korekt i podglądu zadania`.
+- [x] **Krok 2:** `uv run pytest backend/tests/test_review_models.py backend/tests/test_migrations.py -q` → FAIL.
+- [x] **Krok 3:** implementacja; migracja wypełnia `first_frame`/`last_frame` istniejących ścieżek zerami tylko wtedy, gdy nie da się ich wyliczyć bez klucza (dane z M4 na stosach deweloperskich: ścieżki są przeliczane przez `save_result` przy następnej analizie, a stare zadania mają tylko listę bez zakresów).
+- [x] **Krok 4:** → PASS.
+- [x] **Krok 5:** commity: `feat(engine): oznaczaj słowa zmienione przez redaktora`, `feat(db): dodaj pola przeglądu, korekt i podglądu zadania`.
 
 ### Task 2: odczyt przeglądu (WF-24, T-25)
 
@@ -268,7 +268,7 @@ M5 powstaje równolegle na osobnej gałęzi. Punkty styku i kolejność przy sca
 - `GET /api/jobs/{id}/frames?from_frame=&to_frame=`: znaczniki czasu klatek w ms (z indeksu zapisanego w czasie analizy, Task 6), potrzebne do mapowania czasu odtwarzacza na numer klatki przy zmiennym fps.
 - Audyt `job.review_opened` raz na sesję i zadanie.
 
-- [ ] **Krok 1:** testy:
+- [x] **Krok 1:** testy:
   - `test_review_lists_tracks_segments_and_media` (T-25: wszystkie cztery części widoku w jednej odpowiedzi);
   - `test_review_labels_are_stable_per_category`;
   - `test_operator_sees_only_own_review`;
@@ -277,10 +277,10 @@ M5 powstaje równolegle na osobnej gałęzi. Punkty styku i kolejność przy sca
   - `test_review_after_shred_is_410`;
   - `test_boxes_window_limits` (1501 klatek → 422);
   - `test_review_opened_audited_once_per_session` (bez nazwy pliku w `details`).
-- [ ] **Krok 2:** → FAIL.
-- [ ] **Krok 3:** implementacja.
-- [ ] **Krok 4:** → PASS.
-- [ ] **Krok 5:** commity: `feat(api): udostępniaj dane widoku przeglądu`, `feat(api): podawaj ramki masek oknami klatek`.
+- [x] **Krok 2:** → FAIL.
+- [x] **Krok 3:** implementacja.
+- [x] **Krok 4:** → PASS.
+- [x] **Krok 5:** commity: `feat(api): udostępniaj dane widoku przeglądu`, `feat(api): podawaj ramki masek oknami klatek`.
 
 ### Task 3: korekty redaktora (WF-25, T-12)
 
@@ -303,7 +303,7 @@ M5 powstaje równolegle na osobnej gałęzi. Punkty styku i kolejność przy sca
   - audyt `job.corrected` z `details = {"kind": "track_disabled" | "track_enabled" | "track_range" | "manual_added" | "manual_removed" | "word_redacted" | "word_restored", "category": …}`.
 - Zatwierdzenie (`POST /approve`) odrzuca zadanie z którąkolwiek ścieżką w stanie `w_toku`: 409 „Poczekaj na zakończenie śledzenia ręcznych masek”.
 
-- [ ] **Krok 1:** testy:
+- [x] **Krok 1:** testy:
   - `test_disable_track_excludes_it_from_render` (T-12: po zatwierdzeniu `run_render` nie maskuje wyłączonej ścieżki — sprawdzenie pikseli wyniku jak w `test_render.py`);
   - `test_manual_track_is_masked_after_approval` (T-12, z atrapą trackera);
   - `test_export_impossible_before_approval` (T-12: `GET /result` → 404 w `do_przegladu`, także po korektach);
@@ -316,10 +316,10 @@ M5 powstaje równolegle na osobnej gałęzi. Punkty styku i kolejność przy sca
   - `test_word_toggle_sets_edited`;
   - `test_corrections_counted_and_audited_without_text`;
   - `test_approve_blocked_while_tracking`.
-- [ ] **Krok 2:** → FAIL.
-- [ ] **Krok 3:** implementacja.
-- [ ] **Krok 4:** → PASS.
-- [ ] **Krok 5:** commity: `feat(api): wyłączaj i przywracaj maski obiektów`, `feat(api): zmieniaj zakres czasu maski`, `feat(api): dodawaj i usuwaj ręczne maski`, `feat(api): przywracaj i wycinaj słowa transkrypcji`, `fix(jobs): nie zatwierdzaj zadania w trakcie śledzenia masek`.
+- [x] **Krok 2:** → FAIL.
+- [x] **Krok 3:** implementacja.
+- [x] **Krok 4:** → PASS.
+- [x] **Krok 5:** commity: `feat(api): wyłączaj i przywracaj maski obiektów`, `feat(api): zmieniaj zakres czasu maski`, `feat(api): dodawaj i usuwaj ręczne maski`, `feat(api): przywracaj i wycinaj słowa transkrypcji`, `fix(jobs): nie zatwierdzaj zadania w trakcie śledzenia masek`.
 
 ### Task 4: śledzenie ręcznej maski w silniku
 
@@ -336,17 +336,17 @@ M5 powstaje równolegle na osobnej gałęzi. Punkty styku i kolejność przy sca
 - Do przodu dekoduje od najbliższej klatki kluczowej przed `start.frame`. Do tyłu dekoduje odcinkami po 2 s wstecz i podaje klatki trackerowi w odwrotnej kolejności (pamięć ograniczona do jednego odcinka).
 - Tracker dostaje klatki w układzie zapisu, a ramki zostają w tym układzie (bez obrotu, bo tracker nie zależy od orientacji).
 
-- [ ] **Krok 1:** testy na syntetycznym materiale (`velum_engine.testing.make_media` z poruszającym się prostokątem z teksturą):
+- [x] **Krok 1:** testy na syntetycznym materiale (`velum_engine.testing.make_media` z poruszającym się prostokątem z teksturą):
   - `test_follow_tracks_moving_object` (`@pytest.mark.models`): IoU z prawdziwym położeniem co najmniej 0,5 w każdej klatce;
   - `test_follow_stops_when_object_disappears` (`models`);
   - `test_follow_backward` (`models`);
   - `test_hold_to_end_keeps_last_box` (z atrapą trackera);
   - `test_follow_respects_until`;
   - `test_progress_reported`.
-- [ ] **Krok 2:** → FAIL.
-- [ ] **Krok 3:** implementacja; wpis w `docs/licencje.md` (VitTrack, Apache-2.0, `opencv_zoo`).
-- [ ] **Krok 4:** `uv run python -m velum_engine.models fetch .models`, → PASS.
-- [ ] **Krok 5:** commity: `feat(engine): pobieraj model trackera VitTrack`, `feat(vision): śledź ręcznie zaznaczony obiekt`.
+- [x] **Krok 2:** → FAIL.
+- [x] **Krok 3:** implementacja; wpis w `docs/licencje.md` (VitTrack, Apache-2.0, `opencv_zoo`).
+- [x] **Krok 4:** `uv run python -m velum_engine.models fetch .models`, → PASS.
+- [x] **Krok 5:** commity: `feat(engine): pobieraj model trackera VitTrack`, `feat(vision): śledź ręcznie zaznaczony obiekt`.
 
 ### Task 5: zlecenie śledzenia w workerze
 
@@ -362,15 +362,15 @@ M5 powstaje równolegle na osobnej gałęzi. Punkty styku i kolejność przy sca
 - Błąd albo zadanie wyszło z `do_przegladu`: `tracking = blad` (ścieżka zostaje z dotychczasowymi ramkami, więc maskuje co najmniej klatkę początkową); interfejs pozwala zlecić ponownie przez `PATCH` zakresu.
 - Watchdog: ścieżka w `w_toku` dłużej niż `VELUM_JOB_STALE_S` bez postępu → `blad`.
 
-- [ ] **Krok 1:** testy:
+- [x] **Krok 1:** testy:
   - `test_track_task_extends_manual_track`;
   - `test_track_task_failure_marks_error_and_keeps_start_box`;
   - `test_stale_tracking_marked_error`;
   - `test_tracking_after_approval_is_ignored`.
-- [ ] **Krok 2:** → FAIL.
-- [ ] **Krok 3:** implementacja.
-- [ ] **Krok 4:** → PASS.
-- [ ] **Krok 5:** commit: `feat(processing): śledź ręczne maski w workerze`.
+- [x] **Krok 2:** → FAIL.
+- [x] **Krok 3:** implementacja.
+- [x] **Krok 4:** → PASS.
+- [x] **Krok 5:** commit: `feat(processing): śledź ręczne maski w workerze`.
 
 ### Task 6: podglądy w silniku i zapis do sejfu
 
@@ -393,7 +393,7 @@ M5 powstaje równolegle na osobnej gałęzi. Punkty styku i kolejność przy sca
   - `close` zapisuje pierwszą porcję i znacznik ostatniej porcji.
 - `Vault.open_blob_writer(job_id, name)` i `Vault.blob_reader(job_id, name) -> DecryptingReader` z `seek` (odczyt od dowolnej porcji).
 
-- [ ] **Krok 1:** testy:
+- [x] **Krok 1:** testy:
   - `test_sealed_writer_roundtrip_with_header_patch`;
   - `test_sealed_writer_rejects_seek_into_sealed_chunk`;
   - `test_sealed_writer_small_file_single_chunk`;
@@ -402,10 +402,10 @@ M5 powstaje równolegle na osobnej gałęzi. Punkty styku i kolejność przy sca
   - `test_preview_result_has_masks` (piksele pod ramką mają kolor maski po przeskalowaniu);
   - `test_preview_never_writes_plaintext` (katalog tymczasowy i katalog zadania bez fragmentów jawnej treści);
   - `test_analyze_feeds_preview_frames_once`.
-- [ ] **Krok 2:** → FAIL.
-- [ ] **Krok 3:** implementacja.
-- [ ] **Krok 4:** → PASS.
-- [ ] **Krok 5:** commity: `feat(vault): zapisuj pliki z poprawką nagłówka bez jawnej treści na dysku`, `feat(vault): czytaj zaszyfrowane pliki od dowolnego miejsca`, `feat(engine): twórz podgląd oryginału w trakcie analizy`, `feat(engine): renderuj podgląd wyniku`.
+- [x] **Krok 2:** → FAIL.
+- [x] **Krok 3:** implementacja.
+- [x] **Krok 4:** → PASS.
+- [x] **Krok 5:** commity: `feat(vault): zapisuj pliki z poprawką nagłówka bez jawnej treści na dysku`, `feat(vault): czytaj zaszyfrowane pliki od dowolnego miejsca`, `feat(engine): twórz podgląd oryginału w trakcie analizy`, `feat(engine): renderuj podgląd wyniku`.
 
 ### Task 7: podglądy w workerze i odtwarzanie przez API
 
@@ -427,32 +427,32 @@ M5 powstaje równolegle na osobnej gałęzi. Punkty styku i kolejność przy sca
   - uprawnienia jak odczyt przeglądu, bez wpisu w audycie (audytowane jest otwarcie przeglądu).
 - Rozmiar jawnej treści do `Content-Length` wynika z rozmiaru pliku w sejfie (porcje stałej długości).
 
-- [ ] **Krok 1:** testy:
+- [x] **Krok 1:** testy:
   - `test_range_parsing` (`bytes=0-`, `bytes=100-199`, `bytes=-500`, wiele zakresów → 416);
   - `test_preview_streams_partial_content` (bajty równe jawnemu podglądowi);
   - `test_preview_result_stale_version_404`;
   - `test_old_preview_task_does_not_overwrite_new`;
   - `test_preview_failure_keeps_job_in_review`;
   - `test_preview_deleted_with_job_shred`.
-- [ ] **Krok 2:** → FAIL.
-- [ ] **Krok 3:** implementacja.
-- [ ] **Krok 4:** → PASS.
-- [ ] **Krok 5:** commity: `feat(processing): renderuj podglądy przeglądu w workerze`, `feat(api): odtwarzaj podglądy z sejfu z obsługą Range`.
+- [x] **Krok 2:** → FAIL.
+- [x] **Krok 3:** implementacja.
+- [x] **Krok 4:** → PASS.
+- [x] **Krok 5:** commity: `feat(processing): renderuj podglądy przeglądu w workerze`, `feat(api): odtwarzaj podglądy z sejfu z obsługą Range`.
 
 ### Task 8: drobne zmiany API i nagłówki bezpieczeństwa
 
 **Pliki:**
 - Zmień: `backend/app/api/audit.py` (`user_login`, filtr `action` z prefiksem, zakres dat `from`/`to`), `backend/app/api/jobs.py` (filtr wielu stanów `status=a&status=b`), `deploy/Caddyfile`, `backend/tests/test_audit_api.py`, `backend/tests/test_jobs_api.py`, `backend/tests/test_deploy_limits.py`
 
-- [ ] **Krok 1:** testy:
+- [x] **Krok 1:** testy:
   - `test_audit_entries_include_login`;
   - `test_audit_filters_by_date`;
   - `test_jobs_filter_many_statuses`;
   - `test_caddy_sets_security_headers` (parsowanie `Caddyfile` jak w `test_deploy_limits`).
-- [ ] **Krok 2:** → FAIL.
-- [ ] **Krok 3:** implementacja.
-- [ ] **Krok 4:** → PASS.
-- [ ] **Krok 5:** commity: `feat(api): podawaj login w dzienniku audytu i filtruj po dacie`, `feat(api): filtruj zadania po kilku stanach`, `build(deploy): dodaj nagłówki bezpieczeństwa`.
+- [x] **Krok 2:** → FAIL.
+- [x] **Krok 3:** implementacja.
+- [x] **Krok 4:** → PASS.
+- [x] **Krok 5:** commity: `feat(api): podawaj login w dzienniku audytu i filtruj po dacie`, `feat(api): filtruj zadania po kilku stanach`, `build(deploy): dodaj nagłówki bezpieczeństwa`.
 
 ### Task 9: fundament frontendu
 
@@ -479,15 +479,15 @@ M5 powstaje równolegle na osobnej gałęzi. Punkty styku i kolejność przy sca
   - Administrator: „Konta”, „Retencja”, „Reporterzy”, „Dziennik audytu”;
   - IOD: „Dziennik audytu”.
 
-- [ ] **Krok 1:** testy:
+- [x] **Krok 1:** testy:
   - `apiFetch` (komunikat 422, zdarzenie 401);
   - `format` (`formatDuration(3725) === "1:02:05"`, rozmiar `1,5 GB`, data `9 grudnia 2026, 14:05`);
   - `AppShell` (nawigacja według roli, odnośnik do treści, bez naruszeń axe);
   - `RequireRole` (inna rola → strona „Brak dostępu”).
-- [ ] **Krok 2:** `npm test` → FAIL.
-- [ ] **Krok 3:** zależności (`@radix-ui/react-*`, `react-router`, `@tanstack/react-query`, `qrcode`, `@fontsource/atkinson-hyperlegible-next`, `@fontsource/atkinson-hyperlegible-mono`; dev: `msw`, `vitest-axe`, `@testing-library/user-event`, `@playwright/test`, `@axe-core/playwright`), tokeny z sekcji „Kierunek wizualny”, implementacja. Licencje paczek do `docs/licencje.md`.
-- [ ] **Krok 4:** `npm run lint && npm test && npm run build` → PASS.
-- [ ] **Krok 5:** commity: `build(frontend): dodaj biblioteki interfejsu i testów`, `feat(frontend): dodaj system wizualny i komponenty podstawowe`, `feat(frontend): dodaj klienta API, sesję i układ aplikacji`.
+- [x] **Krok 2:** `npm test` → FAIL.
+- [x] **Krok 3:** zależności (`@radix-ui/react-*`, `react-router`, `@tanstack/react-query`, `qrcode`, `@fontsource/atkinson-hyperlegible-next`, `@fontsource/atkinson-hyperlegible-mono`; dev: `msw`, `vitest-axe`, `@testing-library/user-event`, `@playwright/test`, `@axe-core/playwright`), tokeny z sekcji „Kierunek wizualny”, implementacja. Licencje paczek do `docs/licencje.md`.
+- [x] **Krok 4:** `npm run lint && npm test && npm run build` → PASS.
+- [x] **Krok 5:** commity: `build(frontend): dodaj biblioteki interfejsu i testów`, `feat(frontend): dodaj system wizualny i komponenty podstawowe`, `feat(frontend): dodaj klienta API, sesję i układ aplikacji`.
 
 ### Task 10: logowanie, pierwsze logowanie i 2FA (WF-01, WF-03, WF-04)
 
@@ -503,16 +503,16 @@ M5 powstaje równolegle na osobnej gałęzi. Punkty styku i kolejność przy sca
 - Po zalogowaniu powrót do adresu sprzed wygaśnięcia sesji.
 - Fokus na nagłówku nowego kroku, błędy powiązane z polem (`aria-describedby`) i ogłaszane.
 
-- [ ] **Krok 1:** testy (MSW):
+- [x] **Krok 1:** testy (MSW):
   - pełne pierwsze logowanie (T-21 w interfejsie);
   - błędny, potem poprawny kod (T-01);
   - komunikat wygaśnięcia sesji i powrót do adresu;
   - kod QR ma tekst alternatywny i sekret obok;
   - axe na każdym kroku.
-- [ ] **Krok 2:** → FAIL.
-- [ ] **Krok 3:** implementacja.
-- [ ] **Krok 4:** → PASS.
-- [ ] **Krok 5:** commity: `feat(frontend): logowanie hasłem i kodem TOTP`, `feat(frontend): pierwsze logowanie ze zmianą hasła i konfiguracją 2FA`.
+- [x] **Krok 2:** → FAIL.
+- [x] **Krok 3:** implementacja.
+- [x] **Krok 4:** → PASS.
+- [x] **Krok 5:** commity: `feat(frontend): logowanie hasłem i kodem TOTP`, `feat(frontend): pierwsze logowanie ze zmianą hasła i konfiguracją 2FA`.
 
 ### Task 11: nowe zadanie i wysyłanie plików (WF-05–WF-10, szkic A)
 
@@ -537,14 +537,14 @@ M5 powstaje równolegle na osobnej gałęzi. Punkty styku i kolejność przy sca
 - Przycisk „Uruchom anonimizację (N pliki)” aktywny, gdy co najmniej jeden plik jest sprawdzony. Polska odmiana liczebników (1 plik, 2–4 pliki, 5+ plików) przez `Intl.PluralRules`.
 - Wynik `POST /api/jobs`: zadania utworzone i odrzucone z przyczyną, przejście do listy z filtrem partii.
 
-- [ ] **Krok 1:** testy:
+- [x] **Krok 1:** testy:
   - `uploader`: porcje i przesunięcia, wznowienie od `received`, ponowienie po błędzie, porcja niebędąca wielokrotnością 1 MiB tylko na końcu;
   - strona: partia MP4 + MP3 blokuje kategorie i profile bez głosu; 422 przy pliku AVI (T-22); retencja poza zakresem (T-27, komunikat z backendu); odmiana liczebników;
   - axe.
-- [ ] **Krok 2:** → FAIL.
-- [ ] **Krok 3:** implementacja.
-- [ ] **Krok 4:** → PASS.
-- [ ] **Krok 5:** commity: `feat(frontend): wysyłaj pliki porcjami ze wznawianiem`, `feat(frontend): konfiguruj i uruchamiaj zadania partii`.
+- [x] **Krok 2:** → FAIL.
+- [x] **Krok 3:** implementacja.
+- [x] **Krok 4:** → PASS.
+- [x] **Krok 5:** commity: `feat(frontend): wysyłaj pliki porcjami ze wznawianiem`, `feat(frontend): konfiguruj i uruchamiaj zadania partii`.
 
 ### Task 12: lista zadań, postęp i powiadomienia (WF-11, WF-23, WF-26)
 
@@ -561,16 +561,16 @@ M5 powstaje równolegle na osobnej gałęzi. Punkty styku i kolejność przy sca
   - „Pobierz wynik” (zwykły odnośnik do `GET /result`, bez wczytywania do pamięci);
   - „Usuń wynik” z potwierdzeniem.
 
-- [ ] **Krok 1:** testy:
+- [x] **Krok 1:** testy:
   - powiadomienie po zmianie stanu w kolejnej odpowiedzi;
   - odpytywanie zatrzymuje się bez zadań w toku;
   - operator nie widzi „Przejrzyj”;
   - usunięcie wyniku z potwierdzeniem;
   - axe.
-- [ ] **Krok 2:** → FAIL.
-- [ ] **Krok 3:** implementacja.
-- [ ] **Krok 4:** → PASS.
-- [ ] **Krok 5:** commity: `feat(frontend): pokazuj listę zadań z postępem`, `feat(frontend): powiadamiaj o zakończeniu przetwarzania`.
+- [x] **Krok 2:** → FAIL.
+- [x] **Krok 3:** implementacja.
+- [x] **Krok 4:** → PASS.
+- [x] **Krok 5:** commity: `feat(frontend): pokazuj listę zadań z postępem`, `feat(frontend): powiadamiaj o zakończeniu przetwarzania`.
 
 ### Task 13: widok przeglądu — odtwarzacz, nakładka i oś czasu (WF-24, T-25)
 
@@ -595,7 +595,7 @@ M5 powstaje równolegle na osobnej gałęzi. Punkty styku i kolejność przy sca
   - z klawiatury suwak (`role="slider"` z `aria-valuetext` w kodzie czasowym), a bloki są elementami listy obiektów, nie osobnymi celami fokusu.
 - Ramki wczytywane oknami po 10 s wokół bieżącej pozycji (`GET /boxes`), z wyprzedzeniem następnego okna.
 
-- [ ] **Krok 1:** testy:
+- [x] **Krok 1:** testy:
   - `geometry`: przeliczenie ramki dla `rotation` 0/90/180/270 i skali podglądu;
   - `useFrameClock`: czas → klatka dla zmiennego fps z `frames`;
   - T-25: widok pokazuje odtwarzacz z przełącznikiem, oś czasu z pięcioma pasami, listę obiektów i transkrypcję;
@@ -603,10 +603,10 @@ M5 powstaje równolegle na osobnej gałęzi. Punkty styku i kolejność przy sca
   - informacja o nieaktualnym podglądzie;
   - skróty klawiszowe;
   - axe.
-- [ ] **Krok 2:** → FAIL.
-- [ ] **Krok 3:** implementacja.
-- [ ] **Krok 4:** → PASS.
-- [ ] **Krok 5:** commity: `feat(frontend): odtwarzaj podgląd oryginału i wyniku z nakładką masek`, `feat(frontend): pokazuj oś czasu masek w kategoriach`.
+- [x] **Krok 2:** → FAIL.
+- [x] **Krok 3:** implementacja.
+- [x] **Krok 4:** → PASS.
+- [x] **Krok 5:** commity: `feat(frontend): odtwarzaj podgląd oryginału i wyniku z nakładką masek`, `feat(frontend): pokazuj oś czasu masek w kategoriach`.
 
 ### Task 14: widok przeglądu — obiekty, transkrypcja, korekty i decyzja (WF-25, WF-27, T-12)
 
@@ -638,17 +638,17 @@ M5 powstaje równolegle na osobnej gałęzi. Punkty styku i kolejność przy sca
   - po decyzji przejście do listy z komunikatem.
 - Operator i zadania poza `do_przegladu`: widok tylko do odczytu, bez przełączników i paska decyzji (z informacją dlaczego).
 
-- [ ] **Krok 1:** testy:
+- [x] **Krok 1:** testy:
   - T-12: wyłączenie maski, potem ręczna maska narysowana klawiaturą → zapytania API z właściwą treścią; przed zatwierdzeniem brak „Pobierz wynik”;
   - wycofanie korekty po 409;
   - transkrypcja: przełączenie słowa, roving tabindex, etykiety;
   - zatwierdzenie zablokowane przy śledzeniu;
   - widok tylko do odczytu dla operatora;
   - axe w trybie edycji i z otwartym oknem dialogowym.
-- [ ] **Krok 2:** → FAIL.
-- [ ] **Krok 3:** implementacja.
-- [ ] **Krok 4:** → PASS.
-- [ ] **Krok 5:** commity: `feat(frontend): wyłączaj maski i zmieniaj ich zakres na liście obiektów`, `feat(frontend): rysuj ręczne maski myszą i klawiaturą`, `feat(frontend): przywracaj i wycinaj słowa w transkrypcji`, `feat(frontend): zatwierdzaj i odrzucaj zadania`.
+- [x] **Krok 2:** → FAIL.
+- [x] **Krok 3:** implementacja.
+- [x] **Krok 4:** → PASS.
+- [x] **Krok 5:** commity: `feat(frontend): wyłączaj maski i zmieniaj ich zakres na liście obiektów`, `feat(frontend): rysuj ręczne maski myszą i klawiaturą`, `feat(frontend): przywracaj i wycinaj słowa w transkrypcji`, `feat(frontend): zatwierdzaj i odrzucaj zadania`.
 
 ### Task 15: panel administratora i dziennik audytu (WF-03, WF-39, WF-42, WF-43, T-28)
 
@@ -672,17 +672,17 @@ M5 powstaje równolegle na osobnej gałęzi. Punkty styku i kolejność przy sca
   - filtry działania, użytkownika i dat, stronicowanie;
   - tylko odczyt, bez żadnych akcji edycji (NF-15).
 
-- [ ] **Krok 1:** testy:
+- [x] **Krok 1:** testy:
   - konto: hasło tymczasowe pokazane raz;
   - retencja: komunikat 422;
   - T-28 (część zdjęć): 2 zdjęcia blokują wysłanie z komunikatem, 3 zdjęcia wysyłają treść w base64, 422 z numerem zdjęcia przy miniaturze;
   - audyt: polskie nazwy działań, filtry w zapytaniu, brak akcji edycji;
   - IOD widzi tylko dziennik;
   - axe na każdej stronie.
-- [ ] **Krok 2:** → FAIL.
-- [ ] **Krok 3:** implementacja.
-- [ ] **Krok 4:** → PASS.
-- [ ] **Krok 5:** commity: `feat(frontend): zarządzaj kontami użytkowników`, `feat(frontend): ustawiaj retencję`, `feat(frontend): zakładaj i usuwaj profile reporterów`, `feat(frontend): przeglądaj dziennik audytu`.
+- [x] **Krok 2:** → FAIL.
+- [x] **Krok 3:** implementacja.
+- [x] **Krok 4:** → PASS.
+- [x] **Krok 5:** commity: `feat(frontend): zarządzaj kontami użytkowników`, `feat(frontend): ustawiaj retencję`, `feat(frontend): zakładaj i usuwaj profile reporterów`, `feat(frontend): przeglądaj dziennik audytu`.
 
 ### Task 16: testy całego procesu w przeglądarce (T-20, T-12, T-25, NF-09, NF-18)
 
@@ -696,9 +696,9 @@ M5 powstaje równolegle na osobnej gałęzi. Punkty styku i kolejność przy sca
 - `review-timing`: 50 operacji w widoku przeglądu (przełączenie trybu, przewinięcie, korekta), 95. percentyl czasu do aktualizacji widoku ≤ 1 s (NF-09).
 - Sprawdzenie, że żaden tekst w interfejsie nie jest po angielsku: lista dozwolonych słów obcych (nazwy formatów, „Velum”) i wykrywanie typowych angielskich słów w `innerText`.
 
-- [ ] **Krok 1:** scenariusze.
-- [ ] **Krok 2:** uruchomienie na stosie, poprawki aż do zielonego wyniku.
-- [ ] **Krok 3:** commity: `test(frontend): sprawdzaj cały proces klawiaturą i audytem axe`, `test(frontend): mierz czas reakcji widoku przeglądu`.
+- [x] **Krok 1:** scenariusze.
+- [x] **Krok 2:** uruchomienie na stosie, poprawki aż do zielonego wyniku.
+- [x] **Krok 3:** commity: `test(frontend): sprawdzaj cały proces klawiaturą i audytem axe`, `test(frontend): mierz czas reakcji widoku przeglądu`.
 
 ### Task 17: dokumentacja
 
@@ -706,5 +706,52 @@ M5 powstaje równolegle na osobnej gałęzi. Punkty styku i kolejność przy sca
 - Zmień: `README.md` (interfejs, pierwsze logowanie w przeglądarce, podglądy i ich miejsce w sejfie, uruchamianie e2e), `docs/licencje.md`
 - Utwórz: `docs/decyzje/0001-podglad-przegladu.md` (render podglądów zamiast odtwarzania oryginału), `docs/decyzje/0002-sledzenie-recznej-maski.md` (VitTrack, śledzenie do przodu, zasada ostrożności)
 
-- [ ] **Krok 1:** dokumentacja.
-- [ ] **Krok 2:** commity: `docs: opisz interfejs i podglądy przeglądu`, `docs: zapisz decyzje o podglądzie i śledzeniu ręcznej maski`.
+- [x] **Krok 1:** dokumentacja.
+- [x] **Krok 2:** commity: `docs: opisz interfejs i podglądy przeglądu`, `docs: zapisz decyzje o podglądzie i śledzeniu ręcznej maski`.
+
+## Realizacja
+
+### Zmiany względem planu
+
+- **Model danych śledzenia.** Poza polami z Task 1 ścieżka ma `tracking_seen_at`: worker odnawia go w trakcie śledzenia, a watchdog (`tracking.mark_stale`) oznacza jako `blad` śledzenie bez znaku życia, np. po awarii workera. `first_frame` i `last_frame` mogą być puste: ścieżki z M4 nie mają ich zapisanych, więc zakres wylicza się przy pierwszym odczycie przeglądu, zamiast zerować go w migracji.
+- **Kod workera w osobnych modułach:** śledzenie w `backend/app/tracking.py`, podglądy w `backend/app/previews.py`, zamiast rozbudowywać `processing.py`.
+- **Komponenty bez Radix:** `Select` to natywny `<select>` (lepsza obsługa czytników ekranu i klawiatury przy krótkich listach). Filtry stanów na liście zadań to linki z parametrem w adresie, nie Radix Tabs, więc każdy filtr ma własny adres.
+- **Powiadomienia o zakończeniu (WF-11)** działają w układzie aplikacji, na każdej stronie, a nie tylko na liście zadań.
+- **Nowe zadanie:** retencja sprawdzana już w przeglądarce, z wartością i jednostką (minuty, godziny, dni). Pliki ponad limit partii (`MAX_FILES`) są pomijane z komunikatem, który je wymienia.
+- **Przegląd:**
+  - zegar klatek to czyste funkcje w `frameClock.ts` (wyszukiwanie binarne w czasach z `GET /frames`, tolerancja 0,5 ms, przy braku czasów liczba klatek na sekundę), a nie hook `useFrameClock`;
+  - słowo wycięte jest pokazane swoim tekstem na ciemnym pasku, a nie jako „[usunięto]”, bo redaktor musi widzieć, co wycina. Dla czytnika ekranu przycisk ma etykietę „Przywróć słowo „…” (typ danych)”;
+  - odtwarzacz informuje, gdy przeglądarka nie odtworzy podglądu, zamiast zostawić czarny ekran.
+- **Drobne zmiany API dla interfejsu:**
+  - `ReviewOut.corrections`, do okna zatwierdzenia;
+  - `photo_count` i `created_at` na liście profili reporterów;
+  - filtr `login` w dzienniku audytu, bo IOD nie ma dostępu do listy kont.
+- **Okna ostrzegawcze** („Odrzucić zadanie?”, usunięcia, resety) mają rolę `alertdialog`.
+- **Trasy** w osobnym module `src/routes.tsx`, wspólnym dla aplikacji i testów.
+- **Testy e2e:**
+  - zamiast `fixtures.ts` są `accounts.ts` (konta, TOTP, API), `helpers.ts` (klawiatura, axe, sprawdzanie języka) i `global-setup.ts` (konta wszystkich ról przez `app.cli create-admin` i API, jedno zadanie w przeglądzie);
+  - materiał z twarzami tworzy `e2e/make_media.py` ze zdjęcia grupowego InsightFace (4 s, 1280×720, z dźwiękiem), bo `velum_engine.testing` nie daje gotowego pliku MP4 z dźwiękiem;
+  - projekt „chromium” używa Google Chrome (`channel: 'chrome'`), bo Chromium z Playwright nie ma kodeka H.264;
+  - Firefox z Playwright (Nightly 159) nie uruchamia się w macOS 27 („Could not find profile folder”), więc projekt „firefox” działa w obrazie `mcr.microsoft.com/playwright` w sieci kontenera `web` (opis w `e2e/README.md`, przygotowanie współdzielone przez `E2E_REUSE_SETUP=1`);
+  - `axe.spec.ts` działa tylko w Chrome: Firefox Nightly zamyka proces strony w trakcie audytu axe, także przy samym `axe.run` bez Playwright i zależnie od treści strony. Reguły axe nie zależą od silnika przeglądarki.
+- **Commity** nie odpowiadają dokładnie nazwom z planu: Task 13, 14 i 15 mają po jednym commicie zamiast dwóch albo czterech. Nazwy są opisowe, np. `feat(frontend): poprawiaj maski i transkrypcję oraz zatwierdzaj przegląd`.
+
+### Weryfikacja (2026-12-09)
+
+- `uv run pytest -q`: 681 testów zielonych; `ruff check` i `ruff format --check` bez błędów.
+- `frontend`: `npm run lint` bez ostrzeżeń, `npm test` 118 testów zielonych (w tym axe w jsdom dla każdego ekranu), `npm run build` i `tsc -p tsconfig.e2e.json` bez błędów.
+- Testy e2e na osobnym projekcie Compose (`velum-e2e`, nowy klucz główny tylko do testu, obrazy `:e2e`, przetwarzanie na CPU, ok. 2 min na materiał 4 s):
+  - Chrome: 7 z 7 (`axe.spec.ts` 5 ekranów i okien dialogowych dla wszystkich ról, `keyboard-flow`, `review-timing`);
+  - Firefox (obraz Playwright 1.65.2): `keyboard-flow` i `review-timing` zielone;
+  - T-20 i T-12: logowanie z 2FA, nowe zadanie, wysłanie pliku, wyłączenie maski „Twarz 1”, ręczna maska narysowana klawiaturą, zatwierdzenie („Wprowadzone korekty: 2.”) i pobranie wyniku, wyłącznie klawiaturą w obu przeglądarkach;
+  - NF-09: 95. percentyl czasu reakcji widoku przeglądu 31 ms w Chrome i Firefoksie; korekty z odpowiedzią serwera 37–52 ms (najwyżej 431 ms w pierwszym przebiegu na zimnym stosie);
+  - żaden ekran nie zawiera angielskich słów z listy kontrolnej.
+- Po weryfikacji stos `velum-e2e`, jego wolumeny, obrazy `:e2e` i dane testowe (`e2e/.auth`, `e2e/.media`) usunięte.
+
+## Do rozważenia później
+
+1. **Audyt axe w wydanym Firefoksie.** Awaria procesu strony dotyczy Firefoksa Nightly z Playwright. Warto sprawdzić widok przeglądu w wydanym Firefoksie (np. rozszerzeniem axe DevTools) i zgłosić błąd do Mozilli z minimalnym przykładem.
+2. **Dźwięk w podglądzie wyniku.** Po scaleniu M5 trzeba podłączyć jego `AudioRedactor` (sekcja „Integracja z M5”), usunąć informację o braku zmian dźwięku i dodać do `keyboard-flow` sprawdzenie wyciętego słowa na materiale z mową (obecny materiał testowy nie ma mowy, więc ten krok jest pomijany).
+3. **Testy e2e w CI.** Wymagają stosu z modelami i ok. 6 min. Można je uruchamiać nocą albo przed scaleniem na maszynie z GPU.
+4. **Rozmiar paczki interfejsu.** Vite ostrzega o fragmencie powyżej 500 kB. Widoki administratora i przeglądu można ładować dopiero przy wejściu (`React.lazy`).
+5. **Śledzenie ręcznej maski do tyłu.** Teraz redaktor rysuje maskę w pierwszej klatce z obiektem. Jeśli w praktyce będzie to uciążliwe, ten sam mechanizm co przy wydłużaniu zakresu może śledzić nową maskę także do tyłu.
