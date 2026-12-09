@@ -40,6 +40,16 @@ Wersje pochodzą z `uv.lock`, a licencje bibliotek z metadanych pakietów. Licen
 | `psycopg` | LGPL-3.0 | używany jako biblioteka, bez zmian |
 | `tzdata` | Apache-2.0 | |
 
+## Biblioteki interfejsu (`frontend`)
+
+| Paczka | Licencja | Uwagi |
+|---|---|---|
+| `react`, `react-dom`, `react-router`, `@tanstack/react-query`, `@radix-ui/react-*`, `qrcode` | MIT | w paczce wynikowej |
+| `@fontsource/atkinson-hyperlegible-next`, `@fontsource/atkinson-hyperlegible-mono` | OFL-1.1 | kroje Braille Institute, w paczce wynikowej |
+| `vite`, `vitest`, `oxlint`, `typescript`, `jsdom`, `msw`, `vitest-axe`, `@testing-library/*`, `otplib` | MIT | tylko do budowania i testów |
+| `@playwright/test` | Apache-2.0 | tylko testy |
+| `@axe-core/playwright` (z `axe-core`) | MPL-2.0 | tylko testy, bez zmian w kodzie |
+
 ## Usługi w kontenerach
 
 | Obraz | Licencja |
