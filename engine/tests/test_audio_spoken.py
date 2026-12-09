@@ -141,3 +141,33 @@ def test_at_needs_domain_after_it():
 def test_chain_of_dots_needs_the_email_to_end_in_domain():
     assert normalize("tak kropka dalej kropka".split(), PL) == "tak kropka dalej kropka".split()
     assert normalize("jan kropka kowalski kropka com".split(), PL)[1] == "."
+
+
+def test_whisper_split_english_email_with_glued_dots():
+    # Whisper small dzieli podyktowany adres tak: kropka przykleja się do następnego słowa.
+    words = ["john", ".smith", "at", "example", ".com"]
+
+    result = normalize(words, EN)
+
+    assert result[2] == "@"
+    assert [(s.start, s.end, s.type) for s in find_pii(result, EN)] == [(0, 5, PiiType.EMAIL)]
+
+
+def test_whisper_merged_at_inside_word_is_email():
+    words = ["john", ".smithatexample", ".com"]
+
+    result = normalize(words, EN)
+
+    assert len(result) == len(words)
+    assert [(s.start, s.end, s.type) for s in find_pii(result, EN)] == [(0, 3, PiiType.EMAIL)]
+
+
+def test_dotted_words_without_email_shape_stay():
+    for words in (["see", ".smith", "at", "noon"], ["the", ".smithatexample", "ends"]):
+        assert normalize(words, EN) == words
+
+
+def test_whisper_split_polish_email_with_glued_dots():
+    result = normalize(["jan", ".kowalski", "małpa", "gmail", ".com"], PL)
+
+    assert [(s.start, s.end, s.type) for s in find_pii(result, PL)] == [(0, 5, PiiType.EMAIL)]

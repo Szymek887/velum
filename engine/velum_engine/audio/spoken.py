@@ -177,6 +177,29 @@ def _is_domain(word: str) -> bool:
     return bool(_DOMAIN.fullmatch(_key(word)))
 
 
+def _dotted_domain(word: str) -> bool:
+    """Końcówka adresu z kropką przyklejoną z przodu przez rozpoznawanie mowy (``.com``)."""
+    stripped = word.strip(" ,;:!?\"'„”«»")
+    return stripped.startswith(".") and _is_domain(stripped[1:])
+
+
+def _glued_at(words: Sequence[str]) -> list[str]:
+    """Słowo z „at”/„małpa” sklejone z częścią lokalną i domeną (``.smithatexample``), a za nim
+    końcówka ``.com``: do wykrywania zamieniamy je na adres ze znakiem ``@``. Zapas na ostrożność:
+    lepiej wyciąć coś więcej niż zostawić adres."""
+    result = list(words)
+    for i in range(len(words) - 1):
+        word = words[i]
+        if not word.startswith(".") or not _dotted_domain(words[i + 1]):
+            continue
+        for marker in ("małpa", "małpka", "at"):
+            cut = word.lower().rfind(marker)
+            if cut > 1 and cut + len(marker) < len(word):
+                result[i] = word[:cut] + "@" + word[cut + len(marker) :]
+                break
+    return result
+
+
 def _symbols(words: Sequence[str]) -> list[str]:
     """„małpa” i „kropka” w adresie e-mail na „@” i „.”; poza adresem zostają słowami."""
     keys = [_key(w) for w in words]
@@ -186,6 +209,9 @@ def _symbols(words: Sequence[str]) -> list[str]:
         if keys[i] not in _AT or not 0 < i < len(words) - 1:
             return False
         if _is_domain(words[i + 1]):
+            return True
+        # Whisper przykleja kropkę do następnego słowa: „example” „.com”.
+        if i + 2 < len(words) and _dotted_domain(words[i + 2]):
             return True
         rest = range(i + 2, min(len(words) - 1, i + 2 + _AT_LOOKAHEAD))
         return any(keys[j] in _DOT and _is_domain(words[j + 1]) for j in rest)
@@ -211,4 +237,4 @@ def normalize(words: Sequence[str], language: Language) -> list[str]:
 
     Wynik ma tyle samo słów co ``words``; słowo pochłonięte przez liczbę zaczętą wcześniej
     jest puste."""
-    return _symbols(_numbers(words, language))
+    return _symbols(_glued_at(_numbers(words, language)))
