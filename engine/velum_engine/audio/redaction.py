@@ -82,16 +82,34 @@ def mark_pii(segments: list[SpeechSegment], settings: AudioSettings) -> None:
                 _mark(word, kind)
 
 
+def _bounds(segment: SpeechSegment, segments: list[SpeechSegment]) -> tuple[int, int]:
+    """Granice (ms), poza które dopełnienie słowa nie wychodzi: mowa innego mówcy (reportera i
+    osoby postronnej nie mieszamy). Bez sąsiada dopełnienie może wyjść poza własny segment,
+    bo koniec segmentu wyznacza VAD, a energia ostatniego słowa bywa dłuższa. Gdy inny segment
+    nakłada się na ten, obowiązują granice własnego segmentu."""
+    other = [
+        s for s in segments if (s.speaker, s.is_reporter) != (segment.speaker, segment.is_reporter)
+    ]
+    if any(s.start_ms < segment.end_ms and s.end_ms > segment.start_ms for s in other):
+        return segment.start_ms, segment.end_ms
+    before = max((s.end_ms for s in other if s.end_ms <= segment.start_ms), default=0)
+    after = min((s.start_ms for s in other if s.start_ms >= segment.end_ms), default=2**62)
+    return before, after
+
+
 def redacted_spans(segments: list[SpeechSegment], pad_ms: int) -> list[tuple[int, int]]:
     """Przedziały (ms) do wycięcia: słowa oznaczone ``redacted`` poszerzone o ``pad_ms`` z obu
-    stron w granicach ich segmentu (żeby nie sięgać w mowę sąsiada) i złączone, gdy się stykają
-    albo nakładają."""
-    ranges = sorted(
-        (max(segment.start_ms, w.start_ms - pad_ms), min(segment.end_ms, w.end_ms + pad_ms))
-        for segment in segments
-        for w in segment.words
-        if w.redacted
-    )
+    stron (nie w mowę innego mówcy; poza sygnał sięga to tylko przycięcie przy renderze) i
+    złączone, gdy się stykają albo nakładają."""
+    ranges = []
+    for segment in segments:
+        low, high = _bounds(segment, segments)
+        ranges += [
+            (max(low, w.start_ms - pad_ms), min(high, w.end_ms + pad_ms))
+            for w in segment.words
+            if w.redacted
+        ]
+    ranges.sort()
     merged: list[tuple[int, int]] = []
     for start, end in ranges:
         if merged and start <= merged[-1][1]:

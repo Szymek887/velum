@@ -130,7 +130,7 @@ def test_redacted_spans_stay_within_their_segment():
         [Word("a", 1010, 1200, redacted=True), Word("b", 1900, 1990, redacted=True)],
     )
 
-    assert redacted_spans([reporter, bystander], 40) == [(1000, 1240), (1860, 2000)]
+    assert redacted_spans([reporter, bystander], 40) == [(1000, 1240), (1860, 2030)]
 
 
 def test_unsure_word_of_unknown_speaker_is_redacted():
@@ -139,3 +139,13 @@ def test_unsure_word_of_unknown_speaker_is_redacted():
     mark_pii([segment], SETTINGS)
 
     assert _redacted(segment) == ["jest"]
+
+
+def test_redacted_spans_extend_past_own_segment_end():
+    # Koniec tury wyznacza VAD, a energia ostatniego słowa bywa dłuższa: dopełnienie wychodzi
+    # poza segment, byle nie w mowę kolejnego mówcy.
+    first = SpeechSegment("S2", False, 0, 1000, [Word("a", 900, 1000, redacted=True)])
+    other = SpeechSegment("S1", True, 1020, 2000, [Word("ok", 1030, 1100)])
+    last = SpeechSegment("S2", False, 3000, 4000, [Word("b", 3900, 4000, redacted=True)])
+
+    assert redacted_spans([first, other, last], 40) == [(860, 1020), (3860, 4040)]
