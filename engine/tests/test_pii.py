@@ -143,3 +143,30 @@ def test_label_glued_to_invalid_number_is_not_pii():
 )
 def test_street_prefix_glued_to_name(words, span):
     assert _types(words) == [(*span, PiiType.ADRES)]
+
+
+@pytest.mark.parametrize(
+    ("words", "span", "language"),
+    [
+        (["ur.", "01.02.1980r."], (0, 2), PL),
+        (["data", "urodzenia:", "01.02.1980"], (1, 3), PL),
+        (["ur.", "1", "lutego", "1980", "r."], (0, 4), PL),
+        (["urodzona", "14", "maja", "1944r."], (0, 4), PL),
+        (["born", "1", "February", "1980"], (0, 4), Language.EN),
+        (["born", "February", "1,", "1980"], (0, 4), Language.EN),
+    ],
+)
+def test_birth_date_formats(words, span, language):
+    assert (*span, PiiType.DATA_URODZENIA) in _types(words, language)
+
+
+def test_date_in_words_without_birth_keyword_is_not_pii():
+    assert _types(["koncert", "1", "lutego", "2027"]) == []
+
+
+def test_postal_code_written_with_space():
+    assert _types(["00", "950", "Warszawa"]) == [(0, 3, PiiType.ADRES)]
+
+
+def test_phone_with_0048_prefix():
+    assert _types(["tel", "0048", "601", "234", "567"]) == [(1, 5, PiiType.TELEFON)]

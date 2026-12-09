@@ -45,10 +45,20 @@ _PASSPORT = re.compile(r"[A-Z]{2}\d{7}")
 # Etykieta sklejona przez OCR z numerem albo nazwą ulicy: „PESEL:…”, „tel.…”, „ul.Długa”.
 _LABEL = re.compile(r"([^\W\d_]{2,})[:.](?=\S)")
 _POSTAL = re.compile(r"\d{2}-\d{3}")
-_DATE = re.compile(r"\d{1,2}[.\-/]\d{1,2}[.\-/]\d{4}")
+_POSTAL_HEAD, _POSTAL_TAIL = re.compile(r"\d{2}"), re.compile(r"\d{3}")
+_DATE = re.compile(r"\d{1,2}[.\-/]\d{1,2}[.\-/]\d{4}(r\.?)?")
+_DAY = re.compile(r"\d{1,2}")
+_YEAR = re.compile(r"\d{4}(r\.?)?")
 _HOUSE = re.compile(r"\d+[a-zA-Z]?(/\d+[a-zA-Z]?)?")
 _STREET = {"ul", "ulica", "al", "aleja", "aleje", "pl", "plac", "os", "osiedle"}
-_BORN = {"ur", "urodz", "urodzony", "urodzona", "urodzeni", "born", "dob"}
+_BORN = {"ur", "urodz", "urodzony", "urodzona", "urodzeni", "urodzenia", "born", "dob"}
+# Nazwy miesięcy w dacie zapisanej słowami: polskie w dopełniaczu i angielskie.
+_MONTHS = {
+    *"stycznia lutego marca kwietnia maja czerwca lipca sierpnia września października".split(),
+    *"listopada grudnia".split(),
+    *"january february march april may june july august september october".split(),
+    *"november december jan feb mar apr jun jul aug sep sept oct nov dec".split(),
+}
 _MAX_STREET_WORDS = 4
 _NER_LABELS = {"persName", "PERSON"}
 _NER_MODELS = {Language.PL: ("pl_core_news_sm",), Language.EN: ("en_core_web_sm",)}
@@ -93,7 +103,11 @@ def _number_type(joined: str) -> PiiType | None:
         return None
     if len(digits) == 11 and not plus and _pesel_ok(digits):
         return PiiType.PESEL
-    if len(digits) == 9 or (len(digits) == 11 and digits.startswith("48")):
+    if (
+        len(digits) == 9
+        or (len(digits) == 11 and digits.startswith("48"))
+        or (len(digits) == 13 and digits.startswith("0048"))
+    ):
         return PiiType.TELEFON
     if len(digits) == 26:
         return PiiType.KONTO if _nrb_ok(digits) else None
@@ -129,6 +143,16 @@ def _key(word: str) -> str:
     return _clean(word).rstrip(".").lower()
 
 
+def _date_in_words(words: Sequence[str]) -> bool:
+    """„1 lutego 1980” albo „February 1, 1980” (trzy słowa)."""
+    if len(words) < 3:
+        return False
+    a, b, c = (_clean(w).lower() for w in words[:3])
+    day_first = _DAY.fullmatch(a) and b in _MONTHS
+    month_first = a in _MONTHS and _DAY.fullmatch(b)
+    return bool((day_first or month_first) and _YEAR.fullmatch(c))
+
+
 def _street_end(words: Sequence[str], name: int, default: int) -> int:
     """Koniec adresu: słowo z numerem domu w kilku słowach od ``name`` albo ``default``."""
     for j in range(name, min(len(words), name + _MAX_STREET_WORDS)):
@@ -149,8 +173,18 @@ def _addresses_and_dates(words: Sequence[str]) -> list[Span]:
             spans.append(Span(i, _street_end(words, i + 1, i + 2), PiiType.ADRES))
         if _POSTAL.fullmatch(clean):
             spans.append(Span(i, min(len(words), i + 2), PiiType.ADRES))
-        if key in _BORN and i + 1 < len(words) and _DATE.fullmatch(_clean(words[i + 1])):
-            spans.append(Span(i, i + 2, PiiType.DATA_URODZENIA))
+        elif (
+            _POSTAL_HEAD.fullmatch(clean)
+            and i + 1 < len(words)
+            and _POSTAL_TAIL.fullmatch(_clean(words[i + 1]))
+        ):
+            # Kod pocztowy z odstępem zamiast myślnika: „00 950 Warszawa”.
+            spans.append(Span(i, min(len(words), i + 3), PiiType.ADRES))
+        if key in _BORN and i + 1 < len(words):
+            if _DATE.fullmatch(_clean(words[i + 1])):
+                spans.append(Span(i, i + 2, PiiType.DATA_URODZENIA))
+            elif _date_in_words(words[i + 1 : i + 4]):
+                spans.append(Span(i, i + 4, PiiType.DATA_URODZENIA))
     return spans
 
 
