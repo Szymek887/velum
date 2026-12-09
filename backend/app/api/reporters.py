@@ -4,6 +4,10 @@ w konfiguracji zadania (WF-09).
 Zdjęcia przychodzą jako base64 w JSON-ie i są przetwarzane tylko w pamięci: Starlette zapisuje
 części formularza multipart większe niż 1 MiB do pliku tymczasowego, a zdjęcia nie mogą
 zostać na dysku. Po wyliczeniu wektorów zdjęcia są porzucane.
+
+Treść żądania (do ok. 70 MB) jest czytana dopiero po sprawdzeniu uprawnień: FastAPI wczytuje
+i parsuje parametr ``body`` przed zależnościami, więc endpoint nie ma takiego parametru, tylko
+czyta strumień sam, z limitem.
 """
 
 import base64
@@ -15,7 +19,9 @@ from typing import Annotated
 
 import numpy as np
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from pydantic import BaseModel, field_validator
+from fastapi.concurrency import run_in_threadpool
+from fastapi.exceptions import RequestValidationError
+from pydantic import BaseModel, ValidationError, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -33,7 +39,10 @@ router = APIRouter(prefix="/api/reporters", tags=["reporters"])
 MAX_PHOTO_BYTES = 5 * 1024 * 1024
 # Najdłuższy tekst base64 zdjęcia o dozwolonym rozmiarze (sprawdzany przed dekodowaniem).
 MAX_PHOTO_B64 = 4 * math.ceil(MAX_PHOTO_BYTES / 3)
+# Największa treść żądania: komplet zdjęć w base64 i zapas na nazwę i składnię JSON.
+MAX_BODY_BYTES = MAX_PHOTOS * MAX_PHOTO_B64 + 64 * 1024
 NOT_FOUND = "Nie ma takiego profilu"
+TOO_LARGE = "Treść żądania jest za duża"
 
 DbSession = Annotated[Session, Depends(get_db)]
 Admin = Annotated[User, Depends(require_roles(Role.ADMIN))]
@@ -109,17 +118,48 @@ def _embed_all(embed: Embedder, photos: list[bytes]) -> np.ndarray:
     return np.stack(vectors)
 
 
-@router.post("", status_code=status.HTTP_201_CREATED)
-def create_reporter(
-    body: ReporterCreate,
+async def _read_body(request: Request) -> ReporterCreate:
+    """Treść żądania z limitem ``MAX_BODY_BYTES``, sprawdzana jak parametr ``body``."""
+    declared = request.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > MAX_BODY_BYTES:
+        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, TOO_LARGE)
+    raw = bytearray()
+    async for chunk in request.stream():
+        raw += chunk
+        if len(raw) > MAX_BODY_BYTES:
+            raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, TOO_LARGE)
+    try:
+        return ReporterCreate.model_validate_json(bytes(raw))
+    except ValidationError as error:
+        raise RequestValidationError(error.errors(include_url=False)) from None
+
+
+@router.post(
+    "",
+    status_code=status.HTTP_201_CREATED,
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {"application/json": {"schema": ReporterCreate.model_json_schema()}},
+        }
+    },
+)
+async def create_reporter(
     request: Request,
     admin: Admin,
     db: DbSession,
     embed: Annotated[Embedder, Depends(get_photo_embedder)],
 ) -> ReporterCreated:
+    # Zależności (sesja, rola) są już sprawdzone; dopiero teraz treść żądania.
+    body = await _read_body(request)
+    # Dekodowanie, detekcja twarzy (sekundy) i zapis w puli wątków, poza pętlą zdarzeń.
+    return await run_in_threadpool(_create, body, request, admin, db, embed)
+
+
+def _create(
+    body: ReporterCreate, request: Request, admin: User, db: Session, embed: Embedder
+) -> ReporterCreated:
     photos = _decode(body.photos)
-    # Funkcja synchroniczna: FastAPI wywołuje ją w puli wątków, więc detekcja twarzy (sekundy)
-    # nie blokuje pętli zdarzeń.
     vectors = _embed_all(embed, photos)
     del photos
     profile = reporters.create(

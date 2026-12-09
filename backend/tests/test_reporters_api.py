@@ -154,3 +154,43 @@ def test_photos_not_written_to_disk(client, admin):
     assert client.post("/api/reporters", json=_body(*photos)).status_code == 201
 
     assert [_files(r) - b for r, b in zip(roots, before, strict=True)] == [set(), set()]
+
+
+GARBAGE = {"content": b"{to nie jest json", "headers": {"Content-Type": "application/json"}}
+
+
+def test_anonymous_request_rejected_before_body_is_read(client):
+    # Uprawnienia są sprawdzane przed wczytaniem treści: anonimowy klient nie może kazać
+    # serwerowi trzymać w pamięci kilkudziesięciu MB JSON-a.
+    assert client.post("/api/reporters", **GARBAGE).status_code == 401
+
+
+def test_non_admin_rejected_before_body_is_read(client, db):
+    make_user(db, login="operator", role=Role.OPERATOR)
+    assert log_in(client, "operator").status_code == 200
+
+    assert client.post("/api/reporters", **GARBAGE).status_code == 403
+
+
+def test_invalid_json_from_admin_rejected(client, admin):
+    assert client.post("/api/reporters", **GARBAGE).status_code == 422
+
+
+def test_body_over_limit_rejected(client, admin, monkeypatch):
+    import app.api.reporters as api
+
+    monkeypatch.setattr(api, "MAX_BODY_BYTES", 1000)
+
+    response = client.post("/api/reporters", json=_body(b"x" * 2000, *PHOTOS))
+
+    assert response.status_code == 413
+
+
+def test_largest_allowed_profile_fits_body_limit():
+    import json
+
+    import app.api.reporters as api
+
+    photos = [_b64(b"\xff" * api.MAX_PHOTO_BYTES)] * 10
+    body = json.dumps({"name": "x" * 128, "photos": photos}).encode()
+    assert len(body) <= api.MAX_BODY_BYTES
