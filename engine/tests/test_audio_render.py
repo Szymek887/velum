@@ -279,3 +279,26 @@ def test_bystander_without_words_is_converted_and_cut():
     assert _dbfs(out[:, _ms(1000) : _ms(3000)]) < -60
     assert np.array_equal(out[:, : _ms(1000)], samples[:, : _ms(1000)])
     assert np.array_equal(out[:, _ms(3000) :], samples[:, _ms(3000) :])
+
+
+class NanConverter:
+    """Atrapa modelu, który zwraca NaN i nieskończoności (np. przepełnienie w vocoderze)."""
+
+    def convert(self, mono16k: np.ndarray, speaker: str) -> np.ndarray:
+        out = np.full_like(mono16k, np.nan)
+        out[::2] = np.inf
+        return out
+
+
+def test_non_finite_conversion_becomes_silence(caplog):
+    samples = _tone(300, 3)
+    edit = AudioEdit((), (("S2", 1000, 2000),), AudioRedaction.BIP)
+
+    with caplog.at_level("WARNING"):
+        out = apply(samples, RATE, edit, NanConverter(), SETTINGS)
+
+    # Zamiast śmieci (albo oryginału) cisza: głos osoby postronnej nie zostaje słyszalny.
+    assert np.isfinite(out).all()
+    assert _dbfs(out[:, _ms(1000) : _ms(2000)]) < -60
+    assert np.array_equal(out[:, : _ms(1000)], samples[:, : _ms(1000)])
+    assert "niesk" in caplog.text.lower() or "nan" in caplog.text.lower()

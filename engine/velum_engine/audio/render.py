@@ -4,6 +4,7 @@ Działa na dźwięku w pamięci (``float32``, kształt ``(kanały, próbki)``); 
 zmienionymi zostają bit w bit takie jak w wejściu.
 """
 
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from fractions import Fraction
@@ -18,6 +19,8 @@ from velum_engine.audio.conversion import VoiceConverter
 from velum_engine.audio.redaction import redacted_spans
 from velum_engine.audio.settings import SAMPLE_RATE, AudioSettings
 from velum_engine.contract import AudioCodec, AudioRedaction, SpeechSegment
+
+logger = logging.getLogger(__name__)
 
 BEEP_FADE_MS = 5
 # Najdłuższy fragment oddawany konwerterowi jednym wywołaniem (znak życia po każdym).
@@ -91,14 +94,25 @@ def _convert(
 
     Długie przedziały są konwertowane kawałkami do ``MAX_CHUNK_S`` s; po każdym kawałku
     ``on_chunk(liczba_próbek)``, żeby worker dostawał znak życia (kNN-VC na CPU może liczyć
-    minuty). Kawałki są łączone bez przejścia."""
+    minuty). Kawałki są łączone bez przejścia. Kawałek z wartościami nieskończonymi albo NaN
+    z modelu staje się ciszą."""
     step = MAX_CHUNK_S * rate
     parts = []
     for left in range(begin, end, step):
         right = min(left + step, end)
         mono = source[:, left:right].mean(axis=0, dtype=np.float32)
-        converted = converter.convert(_resample(mono, rate, SAMPLE_RATE), speaker)
-        resampled = _resample(np.asarray(converted, np.float32), SAMPLE_RATE, rate)
+        converted = np.asarray(
+            converter.convert(_resample(mono, rate, SAMPLE_RATE), speaker), np.float32
+        )
+        if not np.isfinite(converted).all():
+            # Model zwrócił NaN albo nieskończoność: zamiast szumu (albo oryginału) cisza w całym
+            # kawałku, bo głos osoby postronnej nie może zostać słyszalny (zasada ostrożności).
+            logger.warning(
+                "Zmiana głosu dała wartości NaN lub nieskończone; kawałek %d ms zastąpiony ciszą",
+                (right - left) * 1000 // rate,
+            )
+            converted = np.zeros_like(converted)
+        resampled = _resample(converted, SAMPLE_RATE, rate)
         parts.append(_fit(resampled, right - left))
         on_chunk(right - left)
     return np.clip(np.concatenate(parts), -1, 1)
