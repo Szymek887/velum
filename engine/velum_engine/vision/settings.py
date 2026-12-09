@@ -34,6 +34,10 @@ class VisionSettings:
     # podobieństwo poniżej progu (inna osoba pod tym samym numerem ByteTracka). Ta sama osoba
     # przy rozmyciu ruchem ma ok. 0,5, różne osoby na zdjęciu testowym najwyżej 0,21.
     face_identity: float = 0.35
+    # Ręczna maska (WF-25): poniżej tego wyniku VitTrack uznaje obiekt za niepewny (zgubiony
+    # obiekt ma ok. 0,1, śledzony 0,6–0,9); dłuższy bok klatki podawanej trackerowi.
+    manual_min_score: float = 0.3
+    manual_max_side: int = 640
 
 
 def providers(device: str) -> list[str]:
