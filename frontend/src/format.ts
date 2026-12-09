@@ -87,3 +87,11 @@ export function formatRetention(seconds: number): string {
   const [unit, forms] = SPANS.find(([size]) => seconds % size === 0) ?? SPANS[3]
   return plural(seconds / unit, forms)
 }
+
+/** Przewidywany czas do końca: `zostało ok. 3 min`. */
+export function formatEta(seconds: number): string {
+  if (seconds < 60) return 'zostało mniej niż minuta'
+  const minutes = Math.ceil(seconds / 60)
+  if (minutes < 90) return `zostało ok. ${minutes} min`
+  return `zostało ok. ${formatDuration(Math.round(seconds / 60) * 60).replace(/:00$/, '')} h`
+}

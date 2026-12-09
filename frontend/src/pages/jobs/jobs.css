@@ -217,3 +217,100 @@
   align-items: center;
   gap: var(--s-3);
 }
+
+/* --- Lista zadań ------------------------------------------------------------------ */
+
+.filters ul {
+  display: flex;
+  gap: var(--s-1);
+  margin: 0 0 var(--s-5);
+  padding: 0;
+  list-style: none;
+  border-bottom: 1px solid var(--linia);
+}
+
+.filters a {
+  display: block;
+  position: relative;
+  padding: var(--s-2) var(--s-4);
+  color: var(--tusz);
+  text-decoration: none;
+}
+
+.filters a:hover {
+  color: var(--prusy);
+}
+
+.filters a[aria-current='page'] {
+  font-weight: 600;
+}
+
+.filters a[aria-current='page']::after {
+  content: '';
+  position: absolute;
+  left: var(--s-4);
+  right: var(--s-4);
+  bottom: -1px;
+  height: 4px;
+  background: var(--tusz);
+}
+
+.batch-notice {
+  margin-bottom: var(--s-5);
+}
+
+.jobs-table th[scope='row'] {
+  font-weight: 400;
+}
+
+.job-file {
+  max-width: 28rem;
+}
+
+.job-name {
+  display: block;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.job-meta {
+  display: block;
+  color: var(--tusz-2);
+  font-size: var(--t-14);
+}
+
+.job-error {
+  margin: var(--s-1) 0 0;
+  color: var(--blad);
+  font-size: var(--t-14);
+}
+
+.job-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  align-items: center;
+}
+
+.job-actions .btn {
+  min-height: 2.25rem;
+  text-decoration: none;
+}
+
+.empty {
+  padding: var(--s-6);
+  background: var(--karta);
+  border: 1px dashed var(--linia-mocna);
+  border-radius: var(--r-panel);
+}
+
+.empty p {
+  margin-bottom: var(--s-2);
+}
+
+.pager {
+  display: flex;
+  gap: var(--s-5);
+  align-items: center;
+  margin-top: var(--s-5);
+}

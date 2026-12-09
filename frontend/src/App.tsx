@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createBrowserRouter, Navigate, Outlet, RouterProvider, type RouteObject } from 'react-router'
+import { CREATORS } from './api/jobs'
 import type { Role } from './api/types'
 import { AuthProvider } from './auth/AuthProvider'
 import { useAuth } from './auth/context'
@@ -8,10 +9,10 @@ import { homeFor } from './auth/roles'
 import { ToastProvider } from './components/Toast'
 import { AppShell } from './layout/AppShell'
 import { LoginPage } from './pages/auth/LoginPage'
+import { JobsPage } from './pages/jobs/JobsPage'
 import { NewJobPage } from './pages/jobs/NewJobPage'
 
 const EVERYONE: Role[] = ['operator', 'redaktor', 'admin', 'iod']
-const CREATORS: Role[] = ['operator', 'redaktor']
 
 function Home() {
   const { me } = useAuth()
@@ -43,6 +44,14 @@ const routes: RouteObject[] = [
     element: <Shell />,
     children: [
       { index: true, element: <Home /> },
+      {
+        path: 'zadania',
+        element: (
+          <RequireRole roles={CREATORS}>
+            <JobsPage />
+          </RequireRole>
+        ),
+      },
       {
         path: 'zadania/nowe',
         element: (
