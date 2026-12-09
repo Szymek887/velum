@@ -76,3 +76,22 @@ def test_profile_requires_three_photos(db, admin):
     with pytest.raises(IntegrityError):
         reporters.create(db, KEYS, name="A", embeddings=_vectors(2), created_by=admin)
         db.flush()
+
+
+def _voice(seed: int = 0) -> np.ndarray:
+    v = np.random.default_rng(seed).normal(size=192).astype(np.float32)
+    return v / np.linalg.norm(v)
+
+
+def test_voice_roundtrip(db, admin):
+    profile = reporters.create(db, KEYS, name="A", embeddings=_vectors(), created_by=admin)
+    voice = _voice()
+
+    reporters.set_voice(db, KEYS, profile, voice)
+    db.commit()
+
+    (loaded,) = reporters.load(db, KEYS, [profile.id])
+    assert loaded.voice.shape == (192,)
+    assert np.array_equal(loaded.voice, voice)
+    assert loaded.face.shape == (3, 512)
+    assert voice[:8].tobytes() not in profile.voice_enc
