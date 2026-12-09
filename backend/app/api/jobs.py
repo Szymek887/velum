@@ -23,7 +23,7 @@ from app.audit import Action
 from app.config import get_settings
 from app.db import get_db
 from app.deps import client_ip, require_roles
-from app.models import Job, JobStatus, JobType, ResultFile, Role, Upload, User
+from app.models import Job, JobStatus, JobType, ReporterProfile, ResultFile, Role, Upload, User
 from app.retention import get_settings_row, validate_job_retention
 from app.uploads import UploadError, UploadStore, get_upload_store
 from app.vault.service import get_vault
@@ -34,6 +34,7 @@ from velum_engine.contract import (
     Language,
     MaskStyle,
     MediaInfo,
+    VideoCodec,
 )
 
 logger = logging.getLogger(__name__)
@@ -41,9 +42,12 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/jobs", tags=["jobs"])
 
 MAX_BATCH = 10
+# Profili reporterów w jednym zadaniu (WF-09: jeden lub więcej); ograniczenie od nadużyć.
+MAX_REPORTERS = 20
 NOT_UPLOADED = "Plik nie został wgrany ani sprawdzony"
 MP3_VOICE_ONLY = "Dla pliku MP3 dostępna jest tylko kategoria Głos"
 UNKNOWN_REPORTER = "Nieznany profil reportera"
+REPORTER_WITHOUT_VOICE = "Profil reportera bez próbki głosu"
 NOT_FOUND = "Nie znaleziono zadania"
 RESULT_NOT_READY = "Wynik nie jest gotowy"
 
@@ -73,12 +77,12 @@ class JobCreate(BaseModel):
     categories: list[Category] = Field(default_factory=lambda: list(Category), min_length=1)
     text_strict_mode: bool = False
     language: Language = Language.AUTO
-    reporter_ids: list[int] = Field(default_factory=list)
+    reporter_ids: list[int] = Field(default_factory=list, max_length=MAX_REPORTERS)
     retention_s: int | None = None
     mask_style: MaskStyle = MaskStyle.WYPELNIENIE
     audio_redaction: AudioRedaction = AudioRedaction.BIP
 
-    @field_validator("upload_ids", "categories")
+    @field_validator("upload_ids", "categories", "reporter_ids")
     @classmethod
     def _unique(cls, values: list[Any]) -> list[Any]:
         if len(set(values)) != len(values):
@@ -195,6 +199,15 @@ def _create_job(
     categories = _categories_for(info, body.categories)
     if categories is None:
         return FileResult(upload_id=upload.id, error=MP3_VOICE_ONLY)
+    if info.video_codec == VideoCodec.BRAK and body.reporter_ids:
+        # WF-09: w nagraniu bez obrazu reportera rozpoznaje tylko próbka głosu.
+        without_voice = db.scalars(
+            select(ReporterProfile.id).where(
+                ReporterProfile.id.in_(body.reporter_ids), ReporterProfile.voice_enc.is_(None)
+            )
+        ).first()
+        if without_voice is not None:
+            return FileResult(upload_id=upload.id, error=REPORTER_WITHOUT_VOICE)
     job = Job(
         id=upload.id,
         owner_id=user.id,
@@ -265,8 +278,11 @@ def create_jobs(
     except ValueError as error:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from None
     if body.reporter_ids:
-        # Profile reporterów powstają w kolejnych kamieniach; do tego czasu żaden nie istnieje.
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, UNKNOWN_REPORTER)
+        known = set(
+            db.scalars(select(ReporterProfile.id).where(ReporterProfile.id.in_(body.reporter_ids)))
+        )
+        if known != set(body.reporter_ids):
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, UNKNOWN_REPORTER)
 
     store = get_upload_store(db)
     batch_id = uuid.uuid4() if len(body.upload_ids) > 1 else None

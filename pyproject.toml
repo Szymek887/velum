@@ -37,3 +37,4 @@ known-first-party = ["app", "tests", "velum_engine"]
 [tool.pytest.ini_options]
 testpaths = ["backend/tests", "engine/tests"]
 addopts = "--import-mode=importlib"
+markers = ["models: test wymaga pobranych modeli (python -m velum_engine.models fetch .models)"]

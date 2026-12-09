@@ -10,6 +10,7 @@ import logging
 import shutil
 import uuid
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path, PurePath
 from zoneinfo import ZoneInfo
@@ -17,7 +18,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
-from app import analysis_store, audit, clock, jobs
+from app import analysis_store, audit, clock, jobs, reporters
 from app.audit import Action
 from app.config import get_settings
 from app.models import Job, JobStatus, ResultFile
@@ -26,12 +27,12 @@ from app.worker import celery_app
 from velum_engine.analyzers import (
     AudioAnalyzer,
     NullAudioAnalyzer,
-    NullVideoAnalyzer,
     VideoAnalyzer,
 )
 from velum_engine.contract import MediaInfo
 from velum_engine.media import EXTENSIONS
 from velum_engine.pipeline import analyze, render
+from velum_engine.vision.analyzer import VisionAnalyzer
 
 logger = logging.getLogger(__name__)
 
@@ -45,9 +46,18 @@ GAVE_UP_MESSAGE = "Przetwarzanie przerwane po kolejnych awariach"
 Analyzers = Callable[[], tuple[VideoAnalyzer, AudioAnalyzer]]
 
 
+_VISION: VisionAnalyzer | None = None
+
+
 def default_analyzers() -> tuple[VideoAnalyzer, AudioAnalyzer]:
-    """Analizatory używane przez worker; M4 i M5 podmienią je na detektory."""
-    return NullVideoAnalyzer(), NullAudioAnalyzer()
+    """Analizatory używane przez worker: detektory obrazu (M4); mowa dochodzi w M5.
+
+    Jeden analizator obrazu na proces, więc modele ładują się raz (przy pierwszym zadaniu).
+    """
+    global _VISION
+    if _VISION is None:
+        _VISION = VisionAnalyzer(get_settings().vision_settings())
+    return _VISION, NullAudioAnalyzer()
 
 
 ANALYZERS: Analyzers = default_analyzers
@@ -167,11 +177,13 @@ def run_analysis(
     video, audio = (analyzers or ANALYZERS)()
     try:
         info = MediaInfo.from_json(job.media)
+        # Profil usunięty po utworzeniu zadania jest pomijany: jego twarz zostanie zamaskowana.
+        config = replace(job.config(), reporters=reporters.load(db, vault.keys, job.reporter_ids))
         with vault.original_reader(job_id) as reader:
             result = analyze(
                 reader,
                 info,
-                job.config(),
+                config,
                 video=video,
                 audio=audio,
                 progress=ProgressWriter(db, job_id, attempt),

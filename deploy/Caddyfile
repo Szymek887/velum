@@ -6,6 +6,18 @@
 
 	header Strict-Transport-Security "max-age=31536000"
 
+	# Limit treści żądania przed backendem. Profil reportera to do 10 zdjęć po 5 MB
+	# w base64 (ok. 69,97 MB; backend też go pilnuje, po sprawdzeniu uprawnień), porcja
+	# pliku 8 MiB. MB to tu 10^6 bajtów; test_deploy_limits sprawdza obie wartości.
+	@reporters path /api/reporters /api/reporters/*
+	request_body @reporters {
+		max_size 70MB
+	}
+	@other not path /api/reporters /api/reporters/*
+	request_body @other {
+		max_size 16MB
+	}
+
 	handle /api* {
 		reverse_proxy backend:8000
 	}

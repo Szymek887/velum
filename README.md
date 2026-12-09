@@ -61,6 +61,44 @@ Stan zadania pokazuje `GET /api/jobs/{id}`. Redaktor zatwierdza je przez `POST /
 
 Użytkownik może mieć najwyżej 20 wysyłek, z których nie powstało jeszcze zadanie (także już sprawdzonych). Wysyłka bez aktywności przez 24 godziny jest usuwana. Wysyłkę można też usunąć wcześniej przez `DELETE /api/uploads/{id}`. Usunięcie wysyłki, odrzucenie pliku, utworzenie i każda zmiana stanu zadania oraz pobranie i usunięcie wyniku trafiają do dziennika audytu (bez nazwy pliku).
 
+### Modele i licencje
+
+Analiza obrazu korzysta wyłącznie z gotowych, wytrenowanych modeli: wykrywanie i rozpoznawanie twarzy (InsightFace `buffalo_l`), tablice rejestracyjne (open-image-models, YOLOv9), tekst (RapidOCR) i dane osobowe w tekście (reguły oraz spaCy `pl_core_news_sm` i `en_core_web_sm`). Licencje modeli i bibliotek opisuje [docs/licencje.md](docs/licencje.md); `buffalo_l` jest dostępny tylko do użytku niekomercyjnego.
+
+Modele twarzy i tablic są pobierane przy budowie obrazu do `/opt/velum/models` (`VELUM_MODELS_DIR`), więc działający system nie łączy się z internetem. Modele OCR i spaCy są częścią zainstalowanych pakietów. Do pracy lokalnej modele pobiera polecenie:
+
+```bash
+uv run python -m velum_engine.models fetch .models
+```
+
+Ustawienia analizy (zmienne w `.env`, przekazywane do backendu i workera):
+
+- `VELUM_DEVICE` (domyślnie `cpu`): `cuda` włącza GPU, o ile onnxruntime je oferuje; w przeciwnym razie analiza idzie na CPU, a w dzienniku pojawia się ostrzeżenie;
+- `VELUM_VISION_STRIDE` (domyślnie 1): analiza co N-tej klatki, a maski w klatkach pomiędzy są interpolowane. Większa wartość przyspiesza analizę na CPU kosztem dokładności przy szybkim ruchu;
+- `VELUM_REPORTER_ACCEPT` i `VELUM_REPORTER_REVIEW` (domyślnie 0,45 i 0,30): progi podobieństwa twarzy do profilu reportera. Twarz powyżej pierwszego progu zostaje odsłonięta, a twarz pomiędzy progami jest zamaskowana i oznaczona do przejrzenia.
+
+### Profile reporterów
+
+Administrator zakłada profil z 3–10 zdjęć twarzy (JPEG lub PNG, do 5 MB każde, na każdym dokładnie jedna twarz). Zdjęcia nie są zapisywane: system przechowuje tylko zaszyfrowany wektor cech twarzy. Profil zakłada się przez `POST /api/reporters` w zalogowanej sesji administratora. Zdjęcia w base64 są za duże, żeby podać je w wierszu poleceń, więc treść żądania trafia najpierw do pliku (polecenia działają w `sh`, `bash` i `zsh`, na Linuksie i macOS):
+
+```bash
+{
+  printf '{"name": "Jan Kowalski", "photos": ['
+  sep=
+  for f in a.jpg b.jpg c.jpg; do
+    printf '%s"' "$sep"; base64 < "$f" | tr -d '\n'; printf '"'; sep=,
+  done
+  printf ']}'
+} > body.json
+curl -k -b cookies.txt -H "Origin: https://localhost" -H "Content-Type: application/json" \
+  --data-binary @body.json https://localhost/api/reporters
+rm body.json
+```
+
+Treść żądania może mieć najwyżej ok. 70 MB (10 zdjęć po 5 MB). Backend wczytuje ją dopiero po sprawdzeniu sesji i roli administratora.
+
+Lista profili to `GET /api/reporters`, a usunięcie `DELETE /api/reporters/{id}`. Identyfikatory profili podaje się przy tworzeniu zadania w polu `reporter_ids`; twarz reportera nie jest wtedy maskowana. Plik MP3 można powiązać tylko z profilem, który ma próbkę głosu.
+
 ### Aktualizacja z wersji M1
 
 Wersja M1 używała zmiennej `VELUM_SECRET_KEY`, której już nie ma; zmienił się też format zaszyfrowanych sekretów 2FA. Środowisko z M1 trzeba wyczyścić (`docker compose down -v`), wygenerować `secrets/master.key` jak wyżej i uruchomić system ponownie. Zmienną `VELUM_SECRET_KEY` można usunąć z `.env`.

@@ -1,0 +1,78 @@
+import numpy as np
+import pytest
+from cryptography.exceptions import InvalidTag
+from sqlalchemy.exc import IntegrityError
+
+from app import reporters
+from app.crypto.keys import KeyProvider
+from app.models import ReporterProfile, Role
+from tests.factories import make_user
+
+KEYS = KeyProvider(bytes(range(32)))
+
+
+def _vectors(n: int = 3, seed: int = 0) -> np.ndarray:
+    v = np.random.default_rng(seed).normal(size=(n, 512)).astype(np.float32)
+    return v / np.linalg.norm(v, axis=1, keepdims=True)
+
+
+@pytest.fixture
+def admin(db):
+    return make_user(db, login="admin", role=Role.ADMIN)
+
+
+def test_profile_roundtrip(db, admin):
+    vectors = _vectors()
+    profile = reporters.create(
+        db, KEYS, name="Anna Reporterka", embeddings=vectors, created_by=admin
+    )
+    db.commit()
+
+    (loaded,) = reporters.load(db, KEYS, [profile.id])
+
+    assert loaded.id == profile.id
+    assert loaded.face.dtype == np.float32
+    assert np.array_equal(loaded.face, vectors)
+    assert loaded.voice is None
+    assert profile.photo_count == 3
+
+
+def test_embeddings_not_stored_in_plaintext(db, admin):
+    vectors = _vectors()
+    profile = reporters.create(db, KEYS, name="A", embeddings=vectors, created_by=admin)
+    db.commit()
+    assert vectors[0, :8].tobytes() not in profile.face_enc
+    assert profile.face_enc[:1] == b"\x01"
+
+
+def test_ciphertext_bound_to_profile(db, admin):
+    first = reporters.create(db, KEYS, name="A", embeddings=_vectors(seed=1), created_by=admin)
+    second = reporters.create(db, KEYS, name="B", embeddings=_vectors(seed=2), created_by=admin)
+    second.face_enc = first.face_enc
+    db.commit()
+
+    with pytest.raises(InvalidTag):
+        reporters.load(db, KEYS, [second.id])
+
+
+def test_load_skips_deleted_profiles(db, admin):
+    profile = reporters.create(db, KEYS, name="A", embeddings=_vectors(), created_by=admin)
+    db.commit()
+
+    assert [p.id for p in reporters.load(db, KEYS, [profile.id, 999])] == [profile.id]
+
+
+def test_delete_profile(db, admin):
+    profile = reporters.create(db, KEYS, name="A", embeddings=_vectors(), created_by=admin)
+    db.commit()
+
+    assert reporters.delete(db, profile.id) is True
+    db.commit()
+    assert db.get(ReporterProfile, profile.id) is None
+    assert reporters.delete(db, profile.id) is False
+
+
+def test_profile_requires_three_photos(db, admin):
+    with pytest.raises(IntegrityError):
+        reporters.create(db, KEYS, name="A", embeddings=_vectors(2), created_by=admin)
+        db.flush()

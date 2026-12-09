@@ -12,6 +12,13 @@ x-backend-env: &backend-env
   VELUM_JOB_STALE_S: ${VELUM_JOB_STALE_S:-300}
   # Po tylu sekundach oczekiwania w kolejce watchdog wysyła zlecenie ponownie (zagubione w Redis).
   VELUM_JOB_REQUEUE_S: ${VELUM_JOB_REQUEUE_S:-3600}
+  # Analiza obrazu co N-tą klatkę (maski pomiędzy są interpolowane); 1 = każda klatka.
+  VELUM_VISION_STRIDE: ${VELUM_VISION_STRIDE:-1}
+  # Urządzenie analizy (cpu albo cuda; docker-compose.gpu.yml ustawia cuda dla workera).
+  VELUM_DEVICE: ${VELUM_DEVICE:-cpu}
+  # Progi podobieństwa twarzy do profilu reportera: odsłonięcie i oznaczenie do przeglądu.
+  VELUM_REPORTER_ACCEPT: ${VELUM_REPORTER_ACCEPT:-0.45}
+  VELUM_REPORTER_REVIEW: ${VELUM_REPORTER_REVIEW:-0.30}
 
 services:
   db:
