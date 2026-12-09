@@ -6,17 +6,23 @@ zmienionymi zostają bit w bit takie jak w wejściu.
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from fractions import Fraction
 from math import gcd
+from typing import BinaryIO
 
+import av
 import numpy as np
 from scipy.signal import resample_poly
 
 from velum_engine.audio.conversion import VoiceConverter
 from velum_engine.audio.redaction import redacted_spans
 from velum_engine.audio.settings import SAMPLE_RATE, AudioSettings
-from velum_engine.contract import AudioRedaction, SpeechSegment
+from velum_engine.contract import AudioCodec, AudioRedaction, SpeechSegment
 
 BEEP_FADE_MS = 5
+DEFAULT_BIT_RATE = 192_000
+# Enkoder kodeka wejścia (ten sam kodek, więc plik zachowuje format).
+ENCODERS = {AudioCodec.AAC: "aac", AudioCodec.MP3: "libmp3lame"}
 
 
 @dataclass(frozen=True)
@@ -139,3 +145,74 @@ def apply(
         else:
             out[:, begin:end] = 0.0
     return out
+
+
+@dataclass(frozen=True)
+class DecodedAudio:
+    """Cała pierwsza ścieżka dźwiękowa w pamięci wraz z parametrami do ponownego kodowania."""
+
+    samples: np.ndarray  # (kanały, n), float32
+    rate: int
+    layout: str
+    bit_rate: int
+    # Przesunięcie pierwszej próbki względem początku osi czasu (w próbkach), by nie
+    # rozjechać dźwięku z obrazem, gdy wejście zaczyna dźwięk po zerze.
+    lead: int
+
+
+def decode_audio(source: BinaryIO) -> DecodedAudio | None:
+    """Dekoduje pierwszą ścieżkę dźwiękową do ``float32`` o parametrach wejścia."""
+    source.seek(0)
+    with av.open(source) as container:
+        if not container.streams.audio:
+            return None
+        stream = container.streams.audio[0]
+        context = stream.codec_context
+        layout = context.layout.name
+        resampler = av.AudioResampler(format="fltp", layout=layout, rate=context.sample_rate)
+        chunks: list[np.ndarray] = []
+        lead: int | None = None
+        for frame in container.decode(stream):
+            if lead is None and frame.pts is not None and frame.time_base is not None:
+                lead = max(0, round(frame.pts * frame.time_base * context.sample_rate))
+            chunks.extend(f.to_ndarray() for f in resampler.resample(frame))
+        chunks.extend(f.to_ndarray() for f in resampler.resample(None))
+        channels = len(context.layout.channels)
+        samples = (
+            np.concatenate(chunks, axis=1).astype(np.float32)
+            if chunks
+            else np.zeros((channels, 0), np.float32)
+        )
+        bit_rate = stream.bit_rate or context.bit_rate or DEFAULT_BIT_RATE
+        return DecodedAudio(samples, context.sample_rate, layout, bit_rate, lead or 0)
+
+
+def add_encoder(out, codec: AudioCodec, audio: DecodedAudio):
+    """Strumień wyjściowy z enkoderem kodeka wejścia i jego częstotliwością, układem i bitrate."""
+    stream = out.add_stream(ENCODERS[codec], rate=audio.rate)
+    stream.layout = audio.layout
+    stream.bit_rate = audio.bit_rate
+    return stream
+
+
+def encode_audio(
+    out,
+    stream,
+    samples: np.ndarray,
+    lead: int,
+    progress: Callable[[float], None] | None = None,
+) -> None:
+    """Koduje ``samples`` ramkami o długości ``frame_size`` enkodera, z czasem w próbkach
+    (pierwsza próbka w chwili ``lead``), i opróżnia enkoder."""
+    context = stream.codec_context
+    size = context.frame_size or 1024
+    total = samples.shape[1]
+    for offset in range(0, total, size):
+        chunk = np.ascontiguousarray(samples[:, offset : offset + size])
+        frame = av.AudioFrame.from_ndarray(chunk, format="fltp", layout=context.layout.name)
+        frame.sample_rate, frame.pts = context.sample_rate, lead + offset
+        frame.time_base = Fraction(1, context.sample_rate)
+        out.mux(stream.encode(frame))
+        if progress and (offset // size) % 64 == 0:
+            progress(offset / total)
+    out.mux(stream.encode())

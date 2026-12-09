@@ -15,9 +15,11 @@ from velum_engine.contract import (
     JobConfig,
     Language,
     MaskStyle,
+    SpeechSegment,
     Track,
     TrackCategory,
     VisualContext,
+    Word,
 )
 from velum_engine.media import probe
 from velum_engine.pipeline import analyze, render
@@ -287,3 +289,193 @@ def test_failed_render_leaves_no_partial_file(tmp_path):
             progress=lambda _: None,
         )
     assert list(tmp_path.iterdir()) == []
+
+
+# --- Dźwięk: bip, cisza i zmiana głosu (M5) ---------------------------------------------
+
+
+class _Invert:
+    def convert(self, mono16k, speaker):
+        return -mono16k
+
+
+def _segments(*spans):
+    """(mówca, reporter, początek, koniec, [wycięte (początek, koniec)])."""
+    return [
+        SpeechSegment(
+            speaker, reporter, start, end, [Word("x", a, b, redacted=True) for a, b in cut]
+        )
+        for speaker, reporter, start, end, cut in spans
+    ]
+
+
+def _render_audio(src, tmp_path, segments, *, style=AudioRedaction.BIP, voice=lambda: _Invert()):
+    info = probe(src)
+    dst = tmp_path / f"wynik.{info.container.value}"
+    values: list[float] = []
+    render(
+        src,
+        info,
+        [],
+        MaskStyle.WYPELNIENIE,
+        dst,
+        preset="ultrafast",
+        progress=values.append,
+        segments=segments,
+        audio_redaction=style,
+        voice=voice,
+    )
+    return dst, values
+
+
+def _decode(path) -> tuple[np.ndarray, int]:
+    with av.open(str(path)) as c:
+        stream = c.streams.audio[0]
+        samples = np.concatenate([f.to_ndarray() for f in c.decode(stream)], axis=1)
+        return samples, stream.codec_context.sample_rate
+
+
+def _beep_window(samples: np.ndarray, rate: int) -> tuple[float, float]:
+    """Początek i koniec (s) bipa: tam, gdzie obwiednia przekracza 0,15 (ton tła ma 0,1)."""
+    hot = np.flatnonzero(np.abs(samples[0]) > 0.15)
+    return hot[0] / rate, hot[-1] / rate
+
+
+def _audio_info(path):
+    with av.open(str(path)) as c:
+        stream = c.streams.audio[0]
+        return (
+            stream.codec_context.codec.canonical_name,
+            stream.codec_context.sample_rate,
+            stream.codec_context.layout.name,
+            float(stream.start_time * stream.time_base) if stream.start_time is not None else 0.0,
+            float(c.duration / av.time_base),
+        )
+
+
+def test_render_aac_keeps_parameters_and_beep_lands_in_place(tmp_path):
+    src = _media(tone_hz=300, frames=75)
+    frames_before = probe(src).frame_count
+    segments = _segments(("S2", False, 500, 2500, [(1000, 1500)]))
+
+    dst, _ = _render_audio(src, tmp_path, segments)
+
+    samples, rate = _decode(dst)
+    name, sample_rate, layout, start, duration = _audio_info(dst)
+    assert (name, sample_rate, layout) == ("aac", 48_000, "stereo")
+    assert start == pytest.approx(0.0, abs=1024 / 48_000)
+    assert duration == pytest.approx(3.0, abs=1024 / 48_000)
+    assert probe(open(dst, "rb")).frame_count == frames_before == 75
+    # Bip pada na słowo (z zapasem 40 ms z obu stron) także w pliku wynikowym.
+    begin, end = _beep_window(samples, rate)
+    assert begin == pytest.approx(0.96, abs=0.005)
+    assert end == pytest.approx(1.54, abs=0.005)
+
+
+def test_render_mp3_mono_22050_keeps_parameters(tmp_path):
+    src = _media(
+        fmt="mp3",
+        video=None,
+        audio="libmp3lame",
+        audio_rate=22_050,
+        audio_layout="mono",
+        tone_hz=300,
+        frames=75,
+    )
+    segments = _segments(("S2", False, 500, 2500, [(1000, 1500)]))
+
+    dst, values = _render_audio(src, tmp_path, segments)
+
+    samples, rate = _decode(dst)
+    name, sample_rate, layout, _, duration = _audio_info(dst)
+    assert (name, sample_rate, layout) == ("mp3", 22_050, "mono")
+    assert duration == pytest.approx(3.0, abs=1152 / 22_050 * 2)
+    assert probe(open(dst, "rb")).container == Container.MP3
+    begin, end = _beep_window(samples, rate)
+    assert begin == pytest.approx(0.96, abs=0.01)
+    assert end == pytest.approx(1.54, abs=0.01)
+    assert values == sorted(values) and values[-1] == 1.0
+
+
+def test_t04_voice_only_no_video_masks(tmp_path):
+    src = _media(tone_hz=300, frames=75)
+    reference = _luma(_render(_media(tone_hz=300, frames=75), tmp_path / "a"))
+    segments = _segments(("S1", True, 0, 1000, []), ("S2", False, 1000, 2000, []))
+
+    dst, _ = _render_audio(src, tmp_path / "b", segments)
+
+    for got, expected in zip(_luma(dst), reference, strict=True):
+        assert np.abs(got.astype(int) - expected).mean() < 1
+    samples, rate = _decode(dst)
+    original = np.sin(2 * np.pi * 300 * np.arange(rate) / rate) * 0.1
+    inside = samples[0, int(1.1 * rate) : int(1.9 * rate)]
+    expected = original[int(0.1 * rate) : int(0.9 * rate)]
+    # Fazę ton 300 Hz ma taką samą co sekundę, więc odwrócona faza daje korelację ujemną.
+    assert (
+        np.corrcoef(
+            inside, original[int(1.1 * rate) % rate : int(1.1 * rate) % rate + len(inside)]
+        )[0, 1]
+        < -0.9
+    )
+    outside = samples[0, int(0.1 * rate) : int(0.9 * rate)]
+    assert np.corrcoef(outside, expected)[0, 1] > 0.9
+
+
+def test_voice_category_off_copies_audio(tmp_path):
+    def packets(path_or_buf):
+        with av.open(path_or_buf) as c:
+            return [bytes(p) for p in c.demux(c.streams.audio[0]) if p.size]
+
+    src = _media()
+    expected = packets(src)
+    src.seek(0)
+    info = probe(src)
+    dst = tmp_path / "wynik.mp4"
+    render(
+        src,
+        info,
+        [],
+        MaskStyle.WYPELNIENIE,
+        dst,
+        preset="ultrafast",
+        progress=lambda _: None,
+        segments=None,
+    )
+    assert packets(str(dst)) == expected
+
+
+def test_conversion_without_factory_is_an_error(tmp_path):
+    src = _media()
+    segments = _segments(("S2", False, 0, 500, []))
+    with pytest.raises(RuntimeError, match="konwerter"):
+        _render_audio(src, tmp_path, segments, voice=None)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_factory_not_called_without_converted_intervals(tmp_path):
+    def factory():
+        raise AssertionError("konwerter niepotrzebny")
+
+    segments = _segments(("S1", True, 0, 1500, [(500, 800)]))
+    dst, _ = _render_audio(_media(tone_hz=300), tmp_path, segments, voice=factory)
+    assert dst.exists()
+
+
+def test_audio_progress_goes_from_80_to_100_percent(tmp_path):
+    segments = _segments(("S2", False, 0, 500, []), ("S3", False, 600, 900, []))
+    _, values = _render_audio(_media(frames=50), tmp_path, segments)
+    assert values == sorted(values) and values[-1] == 1.0
+    video_part = [v for v in values if v <= 0.8]
+    assert video_part and any(0.8 < v < 1.0 for v in values)
+
+
+def test_nothing_to_change_copies_audio_packets(tmp_path):
+    def packets(path_or_buf):
+        with av.open(path_or_buf) as c:
+            return [bytes(p) for p in c.demux(c.streams.audio[0]) if p.size]
+
+    src = _media()
+    expected = packets(src)
+    src.seek(0)
+    dst, _ = _render_audio(src, tmp_path, _segments(("S1", True, 0, 1000, [])), voice=None)
+    assert packets(str(dst)) == expected
