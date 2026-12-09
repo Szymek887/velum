@@ -149,6 +149,17 @@ def test_migration_0003_downgrade_and_upgrade(postgres_url):
     command.upgrade(config, "head")
 
 
+def test_migration_0006_downgrade_and_upgrade(postgres_url):
+    from alembic import command
+    from alembic.config import Config
+
+    config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
+    config.set_main_option("sqlalchemy.url", postgres_url)
+    config.attributes["configure_logger"] = False
+    command.downgrade(config, "0005")
+    command.upgrade(config, "head")
+
+
 def test_migrated_check_constraints_have_model_names(db):
     # Nazwy muszą zgadzać się z modelami, inaczej przyszła migracja nie znajdzie ograniczenia.
     names = set(db.scalars(text("SELECT conname FROM pg_constraint WHERE contype = 'c'")).all())

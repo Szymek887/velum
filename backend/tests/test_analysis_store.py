@@ -10,7 +10,7 @@ from app.crypto.keys import KeyProvider
 from app.models import Job, JobStatus, Role, SpeechSegment, Track
 from app.vault.service import Vault
 from tests.factories import make_job, make_user
-from velum_engine.contract import AnalysisResult, Box, TrackCategory, Word
+from velum_engine.contract import AnalysisResult, Box, Language, TrackCategory, Word
 from velum_engine.contract import SpeechSegment as Segment
 from velum_engine.contract import Track as TrackResult
 
@@ -66,6 +66,18 @@ def test_save_and_load_roundtrip(db, vault, job):
     assert analysis_store.load_segments(db, vault, job.id) == _result().segments
 
 
+def test_segment_language_persisted(db, vault, job):
+    result = _result()
+    result.segments[0].language = Language.EN
+    analysis_store.save_result(db, vault, job.id, result)
+    db.commit()
+
+    (row,) = db.scalars(select(SpeechSegment))
+    assert row.language == Language.EN
+    (segment,) = analysis_store.load_segments(db, vault, job.id)
+    assert segment.language == Language.EN
+
+
 def test_load_segments_accepts_words_without_probability(db, vault, job):
     old_words = [{"text": "Jan", "start_ms": 0, "end_ms": 300, "is_pii": True, "pii_type": "imie"}]
     db.add(
@@ -85,6 +97,7 @@ def test_load_segments_accepts_words_without_probability(db, vault, job):
     (segment,) = analysis_store.load_segments(db, vault, job.id)
 
     assert segment.words[0].probability is None
+    # Segment zapisany przed migracją 0006 nie ma języka.
     assert segment.language is None
 
 
