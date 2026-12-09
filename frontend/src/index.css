@@ -813,3 +813,23 @@ textarea {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+
+/* --- Puste listy i stronicowanie (zadania, dziennik, profile) ------------------------- */
+
+.empty {
+  padding: var(--s-6);
+  background: var(--karta);
+  border: 1px dashed var(--linia-mocna);
+  border-radius: var(--r-panel);
+}
+
+.empty p {
+  margin-bottom: var(--s-2);
+}
+
+.pager {
+  display: flex;
+  gap: var(--s-5);
+  align-items: center;
+  margin-top: var(--s-5);
+}

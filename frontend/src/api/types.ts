@@ -100,6 +100,13 @@ export interface Reporter {
   id: number
   name: string
   has_voice: boolean
+  photo_count: number
+  created_at: string
+}
+
+export interface AuditPage {
+  items: AuditEntry[]
+  total: number
 }
 
 export interface Retention {

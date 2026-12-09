@@ -15,6 +15,8 @@ interface Options {
   /** Dodatkowe trasy obok testowanej (np. cel przekierowania). */
   routes?: RouteObject[]
   path?: string
+  /** Pełne trasy zamiast pojedynczego elementu (np. trasy aplikacji z kontrolą ról). */
+  appRoutes?: RouteObject[]
 }
 
 export function newQueryClient() {
@@ -28,7 +30,7 @@ export function renderWithProviders(ui: ReactElement, options: Options = {}) {
   if (options.me !== undefined) server.use(meHandler(options.me))
   const client = newQueryClient()
   const router = createMemoryRouter(
-    [{ path: options.path ?? '*', element: ui }, ...(options.routes ?? [])],
+    options.appRoutes ?? [{ path: options.path ?? '*', element: ui }, ...(options.routes ?? [])],
     { initialEntries: [options.route ?? '/'] },
   )
   const user = userEvent.setup()

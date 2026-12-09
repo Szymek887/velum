@@ -296,21 +296,3 @@
   min-height: 2.25rem;
   text-decoration: none;
 }
-
-.empty {
-  padding: var(--s-6);
-  background: var(--karta);
-  border: 1px dashed var(--linia-mocna);
-  border-radius: var(--r-panel);
-}
-
-.empty p {
-  margin-bottom: var(--s-2);
-}
-
-.pager {
-  display: flex;
-  gap: var(--s-5);
-  align-items: center;
-  margin-top: var(--s-5);
-}
