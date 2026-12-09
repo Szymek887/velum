@@ -66,6 +66,24 @@ export function formatTimecode(ms: number, fps?: readonly [number, number] | nul
   return `${base}:${pad(Math.min(frame, Math.ceil(rate) - 1))}`
 }
 
+/**
+ * Początek dnia `rrrr-mm-dd` w strefie Europe/Warsaw jako ISO z przesunięciem, przesunięty
+ * o `days` dni (np. `1` – koniec dnia jako początek następnego, dla filtrów „do” wyłącznie).
+ */
+export function warsawDayStart(day: string, days = 0): string {
+  const [y, m, d] = day.split('-').map(Number)
+  const date = new Date(Date.UTC(y, m - 1, d + days))
+  const iso = date.toISOString().slice(0, 10)
+  // O północy UTC w Polsce jest 1:00 albo 2:00, a czas zmienia się później w nocy:
+  // przesunięcie z tej chwili jest przesunięciem lokalnej północy.
+  const offset =
+    new Intl.DateTimeFormat('en-US', { timeZone: 'Europe/Warsaw', timeZoneName: 'longOffset' })
+      .formatToParts(date)
+      .find((part) => part.type === 'timeZoneName')
+      ?.value.replace('GMT', '') || '+00:00'
+  return `${iso}T00:00:00${offset}`
+}
+
 /** Odwrotność `formatTimecode`: `gg:mm:ss:kk` (klatki tylko przy znanym fps) → ms; `null`, gdy zapis jest błędny. */
 export function parseTimecode(text: string, fps?: readonly [number, number] | null): number | null {
   const match = /^(\d{1,2}):(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(text.trim())

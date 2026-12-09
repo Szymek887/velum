@@ -6,6 +6,7 @@ import {
   formatSize,
   formatTimecode,
   parseTimecode,
+  warsawDayStart,
   plural,
 } from './format'
 
@@ -63,5 +64,15 @@ describe('parseTimecode', () => {
     expect(parseTimecode('00:00:61:00', [25, 1])).toBeNull()
     expect(parseTimecode('00:00:01:25', [25, 1])).toBeNull()
     expect(parseTimecode('00:00:01:05', null)).toBeNull()
+  })
+})
+
+describe('warsawDayStart', () => {
+  it('gives the local midnight in Warsaw with its offset', () => {
+    expect(warsawDayStart('2026-12-01')).toBe('2026-12-01T00:00:00+01:00')
+    expect(warsawDayStart('2026-07-15')).toBe('2026-07-15T00:00:00+02:00')
+    expect(warsawDayStart('2026-12-31', 1)).toBe('2027-01-01T00:00:00+01:00')
+    expect(warsawDayStart('2026-03-28', 1)).toBe('2026-03-29T00:00:00+01:00')
+    expect(warsawDayStart('2026-03-29', 1)).toBe('2026-03-30T00:00:00+02:00')
   })
 })
