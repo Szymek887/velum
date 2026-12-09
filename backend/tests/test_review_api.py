@@ -173,8 +173,15 @@ def test_subtitles_require_result_permission(client, db, operator, redaktor, ren
     assert _audit(db, "result.subtitles_downloaded") == []
 
 
-def test_subtitles_not_found_for_job_without_speech(client, db, operator, redaktor, rendered):
-    job = _reviewable(db, operator, categories=["twarze"])
+@pytest.mark.parametrize(
+    "config",
+    [{"categories": ["twarze"]}, {"segments": []}],
+    ids=["bez-kategorii-glos", "bez-wykrytej-mowy"],
+)
+def test_subtitles_not_found_for_job_without_speech(
+    client, db, operator, redaktor, rendered, config
+):
+    job = _reviewable(db, operator, **config)
     assert log_in(client, "redaktor").status_code == 200
     _render(client, db, job)
 

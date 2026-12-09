@@ -323,6 +323,21 @@ def test_render_job_with_voice_writes_subtitles(db, vault, owner, tmp_path):
     assert voice.speakers and set(voice.speakers) == {"SPEAKER_00"}
 
 
+@pytest.mark.parametrize("audio", ["aac", None])
+def test_voice_job_without_speech_has_no_subtitles(db, vault, owner, tmp_path, audio):
+    # Kategoria Głos, ale bez ścieżki dźwiękowej albo bez wykrytej mowy: napisów nie ma.
+    job = _approved(db, vault, owner, audio=audio)
+
+    processing.run_render(db, vault, job.id, 2)
+
+    db.expire_all()
+    assert db.get(Job, job.id).status == JobStatus.GOTOWE
+    result = db.get(ResultFile, job.id)
+    assert result.subtitles_path is None
+    assert not list((tmp_path / result.path).parent.glob("result.s*"))
+    assert not list((tmp_path / result.path).parent.glob("*.txt"))
+
+
 def test_render_without_voice_category_has_no_subtitles(db, vault, owner, tmp_path):
     job = _approved(db, vault, owner, categories=["twarze"])
 

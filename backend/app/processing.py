@@ -243,14 +243,22 @@ def _remove_older_attempts(root: Path, job_id: uuid.UUID, attempt: int) -> None:
             shutil.rmtree(path, ignore_errors=True)
 
 
-def _write_subtitles(target_dir: Path, segments: list[SpeechSegment]) -> Path:
-    """Napisy SRT i transkrypcja TXT obok wyniku; zwraca ścieżkę napisów.
+def _write_subtitles(
+    target_dir: Path, info: MediaInfo, segments: list[SpeechSegment] | None
+) -> Path | None:
+    """Napisy SRT i transkrypcja TXT obok wyniku; zwraca ścieżkę napisów albo ``None``, gdy
+    zadanie nie ma mowy (bez kategorii Głos, bez ścieżki dźwiękowej, bez wykrytych słów).
 
     Zawierają tylko to, co słychać w wyniku: wycięte słowa są zastąpione ``[usunięto]``,
     a mówcy mają etykiety bez nazwisk (WF-22).
     """
+    if segments is None or info.audio_codec is None:
+        return None
+    text = subtitles.to_srt(segments)
+    if not text:
+        return None
     srt = target_dir / "result.srt"
-    srt.write_text(subtitles.to_srt(segments), encoding="utf-8")
+    srt.write_text(text, encoding="utf-8")
     srt.with_suffix(".txt").write_text(subtitles.to_text(segments), encoding="utf-8")
     return srt
 
@@ -304,7 +312,7 @@ def run_render(
                 voice=lambda: make_voice(audio_settings),
                 audio_settings=audio_settings,
             )
-        srt = _write_subtitles(target_dir, segments) if segments is not None else None
+        srt = _write_subtitles(target_dir, info, segments)
         job = _lock(db, job_id)
         if job is None or job.attempt != attempt:
             raise Superseded()
