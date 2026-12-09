@@ -37,6 +37,10 @@ class Span:
 
 # Najwięcej słów, na które OCR albo mowa może rozbić jeden numer (np. IBAN w grupach po 4).
 MAX_PARTS = 8
+# Numer podyktowany cyfra po cyfrze (mowa) to nawet 26 krótkich słów (konto) plus ewentualny
+# prefiks; okno rośnie do tego limitu tylko dla samych krótkich grup cyfr.
+MAX_DIGIT_PARTS = 30
+_DIGIT_GROUP = re.compile(r"\+?\d{1,4}")
 _SEPARATORS = re.compile(r"[\s\-./()]")
 # Granica słów, na której OCR rozbija adres e-mail: przy „@” albo kropce.
 _EMAIL_JOINT = ("@", ".")
@@ -122,6 +126,12 @@ def _joint(left: str, right: str) -> bool:
     return left.endswith(_EMAIL_JOINT) or right.startswith(_EMAIL_JOINT)
 
 
+def _letters_then_single_digits(parts: Sequence[str]) -> bool:
+    """Słowo z samych liter i dalej same pojedyncze cyfry (mowa), nie seria dokumentu."""
+    tail = [p for p in parts[1:] if p]
+    return parts[0].isalpha() and len(tail) >= 3 and all(len(p) == 1 and p.isdigit() for p in tail)
+
+
 def _joined(words: Sequence[str]) -> list[Span]:
     """Numery i adresy e-mail, także rozbite przez OCR albo mowę na kilka sąsiednich słów."""
     clean = [_clean(w) for w in words]
@@ -134,10 +144,12 @@ def _joined(words: Sequence[str]) -> list[Span]:
         # Numer liczony bez etykiety sklejonej z pierwszym słowem okna.
         label = _LABEL.match(clean[start])
         first = clean[start][label.end() :] if label else clean[start]
+        digit_groups = bool(_DIGIT_GROUP.fullmatch(first))  # same krótkie grupy cyfr w oknie
         for end in range(start + 1, len(words) + 1):
             if clean[end - 1] and end - start > 1:
                 parts += 1
-                if parts > MAX_PARTS:
+                digit_groups = digit_groups and bool(_DIGIT_GROUP.fullmatch(clean[end - 1]))
+                if parts > (MAX_DIGIT_PARTS if digit_groups else MAX_PARTS):
                     break
             raw = "".join(clean[start:end])
             if end - start > 1:
@@ -145,6 +157,8 @@ def _joined(words: Sequence[str]) -> list[Span]:
             if email and _EMAIL.fullmatch(raw):
                 spans.append(Span(start, end, PiiType.EMAIL))
             kind = _number_type(_SEPARATORS.sub("", first + "".join(clean[start + 1 : end])))
+            if kind is PiiType.DOKUMENT and _letters_then_single_digits(clean[start:end]):
+                continue  # „is 6 0 4 …”: słowo i cyfry podyktowane osobno to nie numer dokumentu
             if kind is not None:
                 spans.append(Span(start, end, kind))
     return spans
@@ -172,6 +186,24 @@ def _street_end(words: Sequence[str], name: int, default: int) -> int:
     return default
 
 
+def _non_empty(words: Sequence[str], start: int, count: int) -> list[int]:
+    """Indeksy pierwszych ``count`` niepustych słów od ``start``."""
+    found = []
+    for j in range(start, len(words)):
+        if _clean(words[j]):
+            found.append(j)
+            if len(found) == count:
+                break
+    return found
+
+
+def _with_absorbed(words: Sequence[str], end: int) -> int:
+    """Koniec przedziału przesunięty za puste słowa pochłonięte przez ostatnią liczbę."""
+    while end < len(words) and not _clean(words[end]):
+        end += 1
+    return end
+
+
 def _addresses_and_dates(words: Sequence[str]) -> list[Span]:
     spans = []
     for i, word in enumerate(words):
@@ -191,13 +223,15 @@ def _addresses_and_dates(words: Sequence[str]) -> list[Span]:
         ):
             # Kod pocztowy z odstępem zamiast myślnika: „00 950 Warszawa”.
             spans.append(Span(i, min(len(words), i + 3), PiiType.ADRES))
-        if key in _BORN and i + 1 < len(words):
-            # „urodziłem się” — słowo „się” nie należy do daty.
-            at = i + 2 if _key(words[i + 1]) in _BORN_FILLER else i + 1
-            if at < len(words) and _DATE.fullmatch(_clean(words[at])):
-                spans.append(Span(i, at + 1, PiiType.DATA_URODZENIA))
-            elif _date_in_words(words[at : at + 3]):
-                spans.append(Span(i, at + 3, PiiType.DATA_URODZENIA))
+        if key in _BORN:
+            # Słowa pochłonięte przez liczbę zapisaną słowami (puste) są pomijane.
+            nxt = _non_empty(words, i + 1, 4)
+            if nxt and _key(words[nxt[0]]) in _BORN_FILLER:
+                nxt = nxt[1:]  # „urodziłem się” — słowo „się” nie należy do daty
+            if nxt and _DATE.fullmatch(_clean(words[nxt[0]])):
+                spans.append(Span(i, _with_absorbed(words, nxt[0] + 1), PiiType.DATA_URODZENIA))
+            elif len(nxt) >= 3 and _date_in_words([words[j] for j in nxt[:3]]):
+                spans.append(Span(i, _with_absorbed(words, nxt[2] + 1), PiiType.DATA_URODZENIA))
     return spans
 
 
