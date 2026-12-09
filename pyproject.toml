@@ -8,6 +8,7 @@ dependencies = ["velum-backend", "velum-engine"]
 [dependency-groups]
 dev = [
     "httpx>=0.28",
+    "piper-tts>=1.3",
     "pytest>=8",
     "ruff>=0.8",
     "testcontainers[postgres,redis]>=4.9",
