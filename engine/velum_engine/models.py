@@ -9,10 +9,11 @@ SpeechBrain oraz kNN-VC (WavLM-Large, HiFi-GAN) z cechami puli głosów docelowy
 """
 
 import argparse
+import contextlib
 import io
-import os
 import tarfile
 import urllib.request
+from collections.abc import Iterator
 from pathlib import Path
 
 FACE_PACK = "buffalo_l"
@@ -85,6 +86,21 @@ def torch_home(models_dir: Path) -> Path:
 def knnvc_targets(models_dir: Path) -> list[Path]:
     """Cechy WavLM głosów docelowych (jeden plik ``.pt`` na mówcę), posortowane po nazwie."""
     return sorted((models_dir / "knnvc" / "targets").glob("*.pt"))
+
+
+@contextlib.contextmanager
+def torch_hub_dir(models_dir: Path) -> Iterator[Path]:
+    """Na czas bloku ``torch.hub`` trzyma pliki w ``<models_dir>/torch/hub``; po bloku przywraca
+    poprzedni katalog, więc reszta procesu nie widzi zmiany."""
+    import torch
+
+    home = torch_home(models_dir)
+    previous = getattr(torch.hub, "_hub_dir", None)
+    torch.hub.set_dir(str(home / "hub"))
+    try:
+        yield home
+    finally:
+        torch.hub._hub_dir = previous
 
 
 def _knnvc_hub_ready(models_dir: Path) -> bool:
@@ -205,12 +221,11 @@ def librispeech_speakers(stream, count: int, seconds: float) -> dict[str, list]:
 def _fetch_knnvc(models_dir: Path) -> None:
     import torch
 
-    home = torch_home(models_dir)
-    home.mkdir(parents=True, exist_ok=True)
-    os.environ["TORCH_HOME"] = str(home)
-    torch.hub.set_dir(str(home / "hub"))
+    torch_home(models_dir).mkdir(parents=True, exist_ok=True)
     need_targets = len(knnvc_targets(models_dir)) < KNNVC_TARGET_COUNT
-    if not _knnvc_hub_ready(models_dir) or need_targets:
+    if _knnvc_hub_ready(models_dir) and not need_targets:
+        return
+    with torch_hub_dir(models_dir):
         knn_vc = torch.hub.load(
             KNNVC_REPO, "knn_vc", pretrained=True, prematched=True, trust_repo=True, device="cpu"
         )

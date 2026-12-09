@@ -1,4 +1,5 @@
 import io
+import os
 import tarfile
 import wave
 
@@ -93,7 +94,13 @@ def test_fetch_knnvc_saves_features_per_speaker(tmp_path, monkeypatch):
     monkeypatch.setenv("TORCH_HOME", "")
     monkeypatch.setattr(torch.hub, "_hub_dir", None)
     monkeypatch.setattr(models, "KNNVC_TARGET_COUNT", 2)
-    monkeypatch.setattr(torch.hub, "load", lambda *a, **k: FakeKnnVc())
+    seen = []
+
+    def load(*args, **kwargs):
+        seen.append(torch.hub.get_dir())
+        return FakeKnnVc()
+
+    monkeypatch.setattr(torch.hub, "load", load)
     monkeypatch.setattr(
         models,
         "librispeech_speakers",
@@ -105,3 +112,21 @@ def test_fetch_knnvc_saves_features_per_speaker(tmp_path, monkeypatch):
 
     assert [p.name for p in knnvc_targets(tmp_path)] == ["11.pt", "22.pt"]
     assert not list((tmp_path / "knnvc" / "targets").glob("*.part"))
+    # pobieranie używa katalogu modeli, ale nie zostawia zmienionego stanu ``torch.hub``
+    assert seen == [str(tmp_path / "torch" / "hub")]
+    assert torch.hub._hub_dir is None
+    assert os.environ["TORCH_HOME"] == ""
+
+
+def test_torch_hub_dir_restores_previous(tmp_path, monkeypatch):
+    import torch
+
+    from velum_engine.models import torch_hub_dir
+
+    monkeypatch.setattr(torch.hub, "_hub_dir", "poprzedni")
+
+    with pytest.raises(RuntimeError), torch_hub_dir(tmp_path):
+        assert torch.hub.get_dir() == str(tmp_path / "torch" / "hub")
+        raise RuntimeError
+
+    assert torch.hub.get_dir() == "poprzedni"
