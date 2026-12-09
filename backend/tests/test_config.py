@@ -51,7 +51,13 @@ def test_settings_voice_method_validated(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "overrides", [{"voice_accept": 1.2}, {"voice_accept": -0.1}, {"asr_unsure": 1.5}]
+    "overrides",
+    [
+        {"voice_accept": 1.2},
+        {"voice_accept": -0.1},
+        {"asr_unsure": 1.5},
+        {"diarization_threshold": -0.5},
+    ],
 )
 def test_invalid_speech_thresholds_rejected(overrides):
     with pytest.raises(ValidationError):
@@ -63,12 +69,14 @@ def test_audio_settings_from_environment(monkeypatch, tmp_path):
     monkeypatch.setenv("VELUM_VOICE_METHOD", "mcadams")
     monkeypatch.setenv("VELUM_VOICE_ACCEPT", "0.6")
     monkeypatch.setenv("VELUM_ASR_UNSURE", "0.2")
+    monkeypatch.setenv("VELUM_DIARIZATION_THRESHOLD", "0.7")
 
     audio = _settings(models_dir=tmp_path, device="cuda").audio_settings()
 
     assert (audio.models_dir, audio.device) == (tmp_path, "cuda")
     assert (audio.whisper_model, audio.voice_method) == ("small", "mcadams")
     assert (audio.voice_accept, audio.asr_unsure) == (0.6, 0.2)
+    assert audio.diarization_threshold == 0.7
 
 
 def test_audio_settings_defaults_match_engine():
@@ -80,7 +88,10 @@ def test_audio_settings_defaults_match_engine():
     assert audio == engine
 
 
-@pytest.mark.parametrize("field", ["whisper_model", "voice_method", "voice_accept", "asr_unsure"])
+@pytest.mark.parametrize(
+    "field",
+    ["whisper_model", "voice_method", "voice_accept", "asr_unsure", "diarization_threshold"],
+)
 def test_compose_passes_speech_settings_with_defaults(field):
     from pathlib import Path
 

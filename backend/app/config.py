@@ -43,8 +43,10 @@ class Settings(BaseSettings):
     reporter_review: float = Field(0.30, ge=0, le=1)
     # Analiza mowy (M5): model Whispera, metoda zmiany głosu osób postronnych (WF-21), próg
     # podobieństwa głosu do profilu reportera (WF-19) i próg pewności, poniżej którego słowo
-    # osoby postronnej jest wycinane jako niezrozumiałe.
+    # osoby postronnej jest wycinane jako niezrozumiałe. Próg diaryzacji decyduje, kiedy dwa
+    # fragmenty mowy należą do różnych mówców.
     whisper_model: str = "large-v3-turbo"
+    diarization_threshold: float = Field(0.5, ge=0, le=1)
     voice_method: Literal["knnvc", "mcadams"] = "knnvc"
     voice_accept: float = Field(0.50, ge=0, le=1)
     asr_unsure: float = Field(0.30, ge=0, le=1)
@@ -85,6 +87,7 @@ class Settings(BaseSettings):
             models_dir=self.models_dir,
             device=self.device,
             whisper_model=self.whisper_model,
+            diarization_threshold=self.diarization_threshold,
             voice_method=self.voice_method,
             voice_accept=self.voice_accept,
             asr_unsure=self.asr_unsure,

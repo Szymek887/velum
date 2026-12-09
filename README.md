@@ -77,6 +77,7 @@ Ustawienia analizy (zmienne w `.env`, przekazywane do backendu i workera):
 - `VELUM_VISION_STRIDE` (domyślnie 1): analiza co N-tej klatki, a maski w klatkach pomiędzy są interpolowane. Większa wartość przyspiesza analizę na CPU kosztem dokładności przy szybkim ruchu;
 - `VELUM_REPORTER_ACCEPT` i `VELUM_REPORTER_REVIEW` (domyślnie 0,45 i 0,30): progi podobieństwa twarzy do profilu reportera. Twarz powyżej pierwszego progu zostaje odsłonięta, a twarz pomiędzy progami jest zamaskowana i oznaczona do przejrzenia.
 - `VELUM_WHISPER_MODEL` (domyślnie `large-v3-turbo`): model rozpoznawania mowy (faster-whisper);
+- `VELUM_DIARIZATION_THRESHOLD` (domyślnie 0,5): próg grupowania fragmentów mowy w mówców przy diaryzacji;
 - `VELUM_VOICE_METHOD` (domyślnie `knnvc`): zmiana głosu osób postronnych, `knnvc` albo lżejsza na CPU `mcadams`; inna wartość zatrzymuje start z błędem konfiguracji;
 - `VELUM_VOICE_ACCEPT` (domyślnie 0,50): próg podobieństwa głosu do próbki z profilu reportera;
 - `VELUM_ASR_UNSURE` (domyślnie 0,30): słowo osoby postronnej rozpoznane z mniejszą pewnością jest wycinane jako niezrozumiałe.
