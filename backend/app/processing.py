@@ -8,6 +8,7 @@ zamarł, np. po zabiciu workera.
 
 import logging
 import shutil
+import threading
 import uuid
 from collections.abc import Callable
 from dataclasses import replace
@@ -37,6 +38,8 @@ from velum_engine.vision.analyzer import VisionAnalyzer
 logger = logging.getLogger(__name__)
 
 PROGRESS_INTERVAL = timedelta(seconds=2)
+# Co tyle wątek znaku życia odświeża heartbeat próby (znacznie poniżej job_stale_s).
+KEEPALIVE_INTERVAL = timedelta(seconds=20)
 RESULT_TZ = ZoneInfo("Europe/Warsaw")
 # Długość nazwy wyniku podawanej użytkownikowi (kolumna ResultFile.filename).
 RESULT_NAME_MAX = 255
@@ -116,6 +119,9 @@ def claim(
     return job
 
 
+_WORKING = (JobStatus.ANALIZA, JobStatus.EKSPORT)
+
+
 class ProgressWriter:
     """Zapisuje postęp, przewidywany czas i heartbeat najwyżej co 2 s (WF-11, NF-19)."""
 
@@ -125,9 +131,13 @@ class ProgressWriter:
         self.attempt = attempt
         self.started = clock.utcnow()
         self.last_write = self.started
+        # Ostatnie wywołanie (także pominięte przez ograniczenie częstości zapisu): po nim
+        # wątek znaku życia ocenia, czy przetwarzanie wciąż idzie.
+        self.last_call = self.started
 
     def __call__(self, value: float) -> None:
         now = clock.utcnow()
+        self.last_call = now
         if now - self.last_write < PROGRESS_INTERVAL:
             return
         elapsed = (now - self.started).total_seconds()
@@ -143,7 +153,51 @@ class ProgressWriter:
             raise Superseded()
 
 
-_WORKING = (JobStatus.ANALIZA, JobStatus.EKSPORT)
+class Keepalive:
+    """Odświeża ``heartbeat_at`` próby w osobnym wątku i osobnej sesji, gdy przetwarzanie
+    długo nie raportuje postępu: ładowanie modeli mowy, fragment Whispera albo kNN-VC przy
+    obciążonym procesorze, dekodowanie i kodowanie dźwięku (NF-19).
+
+    Watchdog nadal wykrywa zabity worker (wątek ginie z procesem) i zawieszoną próbę: wątek
+    przestaje odświeżać, gdy od ostatniego wywołania postępu minęło ``job_stale_s``, więc
+    zawieszona próba zostaje ponowiona najpóźniej po dwóch takich okresach.
+    """
+
+    def __init__(self, db: Session, writer: ProgressWriter) -> None:
+        self._bind = db.get_bind()
+        self._writer = writer
+        self._quiet = timedelta(seconds=get_settings().job_stale_s)
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, name="velum-keepalive", daemon=True)
+
+    def __enter__(self) -> "Keepalive":
+        self._thread.start()
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self._stop.set()
+        self._thread.join()
+
+    def _run(self) -> None:
+        while not self._stop.wait(KEEPALIVE_INTERVAL.total_seconds()):
+            now = clock.utcnow()
+            if now - self._writer.last_call > self._quiet:
+                continue
+            try:
+                with Session(self._bind) as session:
+                    session.execute(
+                        update(Job)
+                        .where(
+                            Job.id == self._writer.job_id,
+                            Job.attempt == self._writer.attempt,
+                            Job.status.in_(_WORKING),
+                        )
+                        .values(heartbeat_at=now)
+                    )
+                    session.commit()
+            except Exception:
+                # Następna próba za KEEPALIVE_INTERVAL; zapis postępu nadal odświeża heartbeat.
+                logger.warning("Nie udało się odświeżyć znaku życia zadania", exc_info=True)
 
 
 def fail(db: Session, job_id: uuid.UUID, attempt: int, stage: str) -> bool:
@@ -186,14 +240,15 @@ def run_analysis(
         info = MediaInfo.from_json(job.media)
         # Profil usunięty po utworzeniu zadania jest pomijany: jego twarz zostanie zamaskowana.
         config = replace(job.config(), reporters=reporters.load(db, vault.keys, job.reporter_ids))
-        with vault.original_reader(job_id) as reader:
+        writer = ProgressWriter(db, job_id, attempt)
+        with vault.original_reader(job_id) as reader, Keepalive(db, writer):
             result = analyze(
                 reader,
                 info,
                 config,
                 video=video,
                 audio=audio,
-                progress=ProgressWriter(db, job_id, attempt),
+                progress=writer,
             )
         job = _lock(db, job_id)
         if job is None or job.attempt != attempt:
@@ -298,7 +353,8 @@ def run_render(
         # Na dysku stała nazwa: nazwa dla użytkownika trafia tylko do Content-Disposition,
         # więc długość ani znaki nazwy źródła nie mogą zepsuć zapisu.
         dst = target_dir / f"result.{EXTENSIONS[info.container]}"
-        with vault.original_reader(job_id) as reader:
+        writer = ProgressWriter(db, job_id, attempt)
+        with vault.original_reader(job_id) as reader, Keepalive(db, writer):
             render(
                 reader,
                 info,
@@ -306,7 +362,7 @@ def run_render(
                 job.mask_style,
                 dst,
                 preset=get_settings().encoder_preset,
-                progress=ProgressWriter(db, job_id, attempt),
+                progress=writer,
                 segments=segments,
                 audio_redaction=redaction,
                 # Model zmiany głosu ładuje się dopiero, gdy są osoby postronne.
