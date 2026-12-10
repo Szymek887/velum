@@ -119,17 +119,17 @@ Stan `main` na 741f43f. Co z M4 dotyczy M5:
   - CLI: `python -m velum_engine.models fetch <katalog> [--whisper NAZWA]`.
 - Produkuje `engine/tests/conftest.py`: fixture `audio_models_dir` (pomija test, gdy brakuje modeli mowy, z komunikatem `python -m velum_engine.models fetch .models --whisper tiny`) i `tts` (`tts(text: str, voice: str) -> np.ndarray` 16 kHz mono, głosy Piper pobierane do `.models/test-voices`; test pomijany bez sieci i bez głosów).
 
-- [ ] **Krok 1:** testy:
+- [x] **Krok 1:** testy:
   - `test_audio_settings_defaults`: wartości jak wyżej;
   - `test_missing_lists_speech_models(tmp_path)`: pusty katalog → lista zawiera `whisper/tiny`, `sherpa/segmentation`, `sherpa/embedding`, `ecapa`, `knnvc`;
   - `test_fetch_speech_is_idempotent` (`models`): drugi `fetch` nie zmienia `mtime` plików.
-- [ ] **Krok 2:** `uv run pytest engine/tests -q` → FAIL.
-- [ ] **Krok 3:** zależności silnika: `faster-whisper>=1.2`, `sherpa-onnx>=2.0`, `speechbrain>=1.1`, `torch>=2.9` i `torchaudio` z indeksu CPU, `scipy>=1.14`; grupa `dev`: `piper-tts`. `uv lock`, `uv sync`. Sprawdź, że `uv lock` nie dokłada drugiej wersji `numpy` ani `onnxruntime`.
-- [ ] **Krok 4:** `fetch` i `missing` dla modeli mowy; `.env.example` z `VELUM_WHISPER_MODEL`, `VELUM_DIARIZATION_THRESHOLD`, `VELUM_VOICE_METHOD`, `VELUM_VOICE_ACCEPT`.
-- [ ] **Krok 5:** `uv run python -m velum_engine.models fetch .models --whisper tiny`, potem `uv run pytest engine/tests -q` → PASS.
-- [ ] **Krok 6:** `docs/licencje.md`: faster-whisper (MIT), modele Whisper (MIT), CTranslate2 (MIT), sherpa-onnx (Apache-2.0), segmentacja pyannote 3.0 (MIT), WeSpeaker ResNet34 VoxCeleb (licencja z karty modelu WeSpeaker — sprawdzić przy dodawaniu), SpeechBrain (Apache-2.0), ECAPA VoxCeleb (Apache-2.0), PyTorch (BSD-3), kNN-VC (MIT), WavLM (MIT), LibriSpeech (CC BY 4.0), Piper i głosy (MIT/licencje głosów; tylko testy), oraz zależności przechodnie pominięte w M4 (M4 pkt 9).
-- [ ] **Krok 7:** `docs/decyzje/`: `README.md` (format: kontekst, decyzja, skutki; identyfikatory wymagań według wersji dokumentacji wskazanej w 0003), `0001-modele-wizji.md` (RapidOCR, tablice z open-image-models, `VELUM_VISION_STRIDE`, licencja InsightFace, podział ścieżki twarzy), `0002-modele-mowy.md` (sherpa-onnx zamiast pyannote.audio, fragmenty z diaryzacji, `speech_segments.language`, rozpoznanie po twarzy bez wykrywania ruchu ust, kNN-VC/McAdams, wycinanie niezrozumiałych słów, PyTorch CPU), `0003-wersja-dokumentacji.md`.
-- [ ] **Krok 8:** commity: `build(engine): dodaj biblioteki rozpoznawania mowy, diaryzacji i konwersji głosu`, `feat(engine): dodaj ustawienia analizy mowy i pobieranie modeli mowy`, `test(engine): syntezuj nagrania mowy do testów`, `docs: uzupełnij listę licencji o modele mowy`, `docs: dodaj zapisy decyzji M4 i M5`.
+- [x] **Krok 2:** `uv run pytest engine/tests -q` → FAIL.
+- [x] **Krok 3:** zależności silnika: `faster-whisper>=1.2`, `sherpa-onnx>=2.0`, `speechbrain>=1.1`, `torch>=2.9` i `torchaudio` z indeksu CPU, `scipy>=1.14`; grupa `dev`: `piper-tts`. `uv lock`, `uv sync`. Sprawdź, że `uv lock` nie dokłada drugiej wersji `numpy` ani `onnxruntime`.
+- [x] **Krok 4:** `fetch` i `missing` dla modeli mowy; `.env.example` z `VELUM_WHISPER_MODEL`, `VELUM_DIARIZATION_THRESHOLD`, `VELUM_VOICE_METHOD`, `VELUM_VOICE_ACCEPT`.
+- [x] **Krok 5:** `uv run python -m velum_engine.models fetch .models --whisper tiny`, potem `uv run pytest engine/tests -q` → PASS.
+- [x] **Krok 6:** `docs/licencje.md`: faster-whisper (MIT), modele Whisper (MIT), CTranslate2 (MIT), sherpa-onnx (Apache-2.0), segmentacja pyannote 3.0 (MIT), WeSpeaker ResNet34 VoxCeleb (licencja z karty modelu WeSpeaker — sprawdzić przy dodawaniu), SpeechBrain (Apache-2.0), ECAPA VoxCeleb (Apache-2.0), PyTorch (BSD-3), kNN-VC (MIT), WavLM (MIT), LibriSpeech (CC BY 4.0), Piper i głosy (MIT/licencje głosów; tylko testy), oraz zależności przechodnie pominięte w M4 (M4 pkt 9).
+- [x] **Krok 7:** `docs/decyzje/`: `README.md` (format: kontekst, decyzja, skutki; identyfikatory wymagań według wersji dokumentacji wskazanej w 0003), `0001-modele-wizji.md` (RapidOCR, tablice z open-image-models, `VELUM_VISION_STRIDE`, licencja InsightFace, podział ścieżki twarzy), `0002-modele-mowy.md` (sherpa-onnx zamiast pyannote.audio, fragmenty z diaryzacji, `speech_segments.language`, rozpoznanie po twarzy bez wykrywania ruchu ust, kNN-VC/McAdams, wycinanie niezrozumiałych słów, PyTorch CPU), `0003-wersja-dokumentacji.md`.
+- [x] **Krok 8:** commity: `build(engine): dodaj biblioteki rozpoznawania mowy, diaryzacji i konwersji głosu`, `feat(engine): dodaj ustawienia analizy mowy i pobieranie modeli mowy`, `test(engine): syntezuj nagrania mowy do testów`, `docs: uzupełnij listę licencji o modele mowy`, `docs: dodaj zapisy decyzji M4 i M5`.
 
 ### Task 2: kontrakt — język segmentu, prawdopodobieństwo słowa i wynik obrazu dla analizy mowy
 
@@ -144,15 +144,15 @@ Stan `main` na 741f43f. Co z M4 dotyczy M5:
 - Zmienia protokół: `AudioAnalyzer.analyze(self, source, info, config, progress, visual: VisualContext = VisualContext()) -> list[SpeechSegment]`. `NullAudioAnalyzer` przyjmuje nowy parametr.
 - `pipeline.analyze` zbiera `frame_ms` podczas dekodowania obrazu i przekazuje `VisualContext(tuple(result.tracks), tuple(frame_ms))`; bez analizy obrazu — pusty kontekst.
 
-- [ ] **Krok 1:** testy:
+- [x] **Krok 1:** testy:
   - `test_speech_segment_language_default_none`, `test_word_probability_default_none`;
   - `test_audio_analyzer_gets_tracks_and_frame_times`: atrapa analizatora obrazu zwraca jedną ścieżkę; atrapa mowy zapisuje `visual`; `len(visual.frame_ms) == frames`, `visual.frame_ms[1] - visual.frame_ms[0] == 40` przy 25 kl/s, a ścieżka jest ta sama;
   - `test_audio_analyzer_gets_empty_context_for_mp3`;
   - `test_frame_times_follow_variable_fps`: `make_media(pts=[0, 40, 120, 130])` → `frame_ms == (0, 40, 120, 130)`.
-- [ ] **Krok 2:** → FAIL.
-- [ ] **Krok 3:** implementacja; `analysis_store.save_result` zapisuje `Word` przez `asdict`, więc nowe pole trafia do szyfrogramu bez zmian w backendzie, a `load_segments` musi przyjąć stare słowa bez `probability` (wartość domyślna).
-- [ ] **Krok 4:** `uv run pytest -q` (silnik i backend) → PASS.
-- [ ] **Krok 5:** commity: `feat(engine): dodaj język segmentu i pewność słowa do kontraktu`, `feat(engine): przekazuj analizie mowy ścieżki twarzy i czasy klatek`.
+- [x] **Krok 2:** → FAIL.
+- [x] **Krok 3:** implementacja; `analysis_store.save_result` zapisuje `Word` przez `asdict`, więc nowe pole trafia do szyfrogramu bez zmian w backendzie, a `load_segments` musi przyjąć stare słowa bez `probability` (wartość domyślna).
+- [x] **Krok 4:** `uv run pytest -q` (silnik i backend) → PASS.
+- [x] **Krok 5:** commity: `feat(engine): dodaj język segmentu i pewność słowa do kontraktu`, `feat(engine): przekazuj analizie mowy ścieżki twarzy i czasy klatek`.
 
 ### Task 3: dekodowanie dźwięku i diaryzacja
 
@@ -168,17 +168,17 @@ Stan `main` na 741f43f. Co z M4 dotyczy M5:
 - Produkuje `velum_engine.audio.diarization`:
   - `class Diarizer(settings: AudioSettings)` z `diarize(mono: np.ndarray, progress: Progress) -> list[Turn]`; `sherpa_onnx.OfflineSpeakerDiarization` z `OfflineSpeakerSegmentationPyannoteModelConfig(model=segmentation_path)` i `SpeakerEmbeddingExtractorConfig(model=speaker_embedding_path)` (`num_threads` z ustawień, `provider="cpu"`), parametry grupowania jak w sekcji decyzji; wejście `mono` (`float32`, 16 kHz); postęp przez `callback(processed, total)` metody `process` (zwraca 0); segmenty wyniku `sorted_by_start_time()` z `start`, `end` (s) i `speaker` (int); etykiety mówców `S1`, `S2`, … w kolejności pierwszej wypowiedzi.
 
-- [ ] **Krok 1:** testy:
+- [x] **Krok 1:** testy:
   - `test_load_mono_resamples_and_mixes`: `make_media` z sinusem 440 Hz w stereo 48 kHz (rozszerz `make_media` o parametr `tone_hz`) → długość `≈ duration × 16000` (±1 ramka AAC), dominująca częstotliwość FFT 440 ± 5 Hz;
   - `test_load_mono_mp3`: MP3 mono 22 050 Hz → ten sam warunek;
   - `test_uncovered_ignores_short_gaps`: przedziały mowy `[(0, 5000), (6000, 9000)]`, tury `[(0, 5000)]` → `[(6000, 9000)]`; z `min_ms=4000` → `[]`;
   - `test_diarize_two_voices` (`models`, `tts`): tekst A głosem `gosia`, B głosem `darkman`, znowu A → 2 mówców, `S1` w obu turach A, granice tur ±500 ms;
   - `test_diarize_silence` (`models`): 10 s ciszy → `[]`;
   - `test_diarize_reports_progress` (`models`): atrapa `progress` wywołana co najmniej 2 razy.
-- [ ] **Krok 2:** → FAIL.
-- [ ] **Krok 3:** implementacja.
-- [ ] **Krok 4:** → PASS.
-- [ ] **Krok 5:** commity: `feat(audio): dekoduj ścieżkę dźwiękową do pamięci i wykrywaj mowę`, `feat(audio): dziel nagranie na mówców (sherpa-onnx)`.
+- [x] **Krok 2:** → FAIL.
+- [x] **Krok 3:** implementacja.
+- [x] **Krok 4:** → PASS.
+- [x] **Krok 5:** commity: `feat(audio): dekoduj ścieżkę dźwiękową do pamięci i wykrywaj mowę`, `feat(audio): dziel nagranie na mówców (sherpa-onnx)`.
 
 ### Task 4: transkrypcja z językiem segmentu
 
@@ -197,17 +197,17 @@ Stan `main` na 741f43f. Co z M4 dotyczy M5:
     - fragment bez słów nie daje segmentu;
     - `progress(done / len(chunks))` po każdym fragmencie.
 
-- [ ] **Krok 1:** testy:
+- [x] **Krok 1:** testy:
   - `test_chunks_split_long_turns`: tura 0–70 000 ms przy `max_ms=30000` → 3 części po ok. 23 333 ms, bez przerw i nakładania;
   - `test_words_shifted_to_turn_time` (atrapa modelu): słowo 0,5–0,9 s w fragmencie od 10 s → `start_ms=10500`, `end_ms=10900`;
   - `test_auto_language_limited_to_pl_en` (atrapa `detect_language` zwracająca `de` 0,6, `en` 0,3, `pl` 0,1) → `en`;
   - `test_language_per_segment` (`models`, `tts`): zdanie polskie głosem `gosia`, potem angielskie głosem `lessac`, `language=auto` → segmenty `pl` i `en` w tej kolejności;
   - `test_transcript_matches_text` (`models`, `tts`, Whisper `tiny`): WER zdania „Nazywam się Jan Kowalski i mieszkam w Krakowie.” po normalizacji wielkości liter i interpunkcji ≤ 0,35 (test dymny T-09; próg dla `tiny` i syntezy, pomiar NF-04 w M9);
   - `test_progress_per_chunk` (atrapa): 3 fragmenty → 3 wywołania `progress`.
-- [ ] **Krok 2:** → FAIL.
-- [ ] **Krok 3:** implementacja.
-- [ ] **Krok 4:** → PASS.
-- [ ] **Krok 5:** commity: `feat(audio): transkrybuj fragmenty tur z czasami słów (faster-whisper)`, `feat(audio): rozpoznawaj język każdego segmentu`.
+- [x] **Krok 2:** → FAIL.
+- [x] **Krok 3:** implementacja.
+- [x] **Krok 4:** → PASS.
+- [x] **Krok 5:** commity: `feat(audio): transkrybuj fragmenty tur z czasami słów (faster-whisper)`, `feat(audio): rozpoznawaj język każdego segmentu`.
 
 ### Task 5: dane osobowe w transkrypcji
 
@@ -224,22 +224,22 @@ Stan `main` na 741f43f. Co z M4 dotyczy M5:
   - `mark_pii(segments: list[SpeechSegment], settings: AudioSettings) -> None` — dla każdego segmentu `pii_words(normalize(...), segment.language)` i `find_pii` dla typów; słowa trafień: `is_pii=True`, `pii_type=<PiiType>`, `redacted=True`; w segmentach osób postronnych słowa z `probability < asr_unsure` dostają `pii_type="niezrozumiale"`, `is_pii=True`, `redacted=True`. Dane szukane w całej turze mówcy (segmenty sąsiednie tego samego mówcy łączone), żeby numer przecięty granicą fragmentu był wykryty.
   - `redacted_spans(segments, pad_ms: int) -> list[tuple[int, int]]` — przedziały do wycięcia, poszerzone i złączone.
 
-- [ ] **Krok 1:** testy (`spoken`):
+- [x] **Krok 1:** testy (`spoken`):
   - `test_polish_phone_in_words`: „mój numer to sześćset cztery sto dwadzieścia trzy czterysta pięćdziesiąt sześć” → słowa liczbowe `604`, `123`, `456`, pozostałe bez zmian, długość wejścia;
   - `test_digits_in_pairs`: „dziewięćdziesiąt dwa zero sześć dwadzieścia trzy …” (PESEL parami) → cyfry; `pii_words` po normalizacji wskazuje wszystkie słowa numeru;
   - `test_english_numbers`: „six oh four one two three” → `6`, `0`, `4`, `1`, `2`, `3`;
   - `test_spoken_email`: „jan kropka kowalski małpa gmail kropka com” → `find_pii` daje `EMAIL` na wszystkich słowach;
   - `test_birth_date_in_words`: „urodziłem się pierwszego lutego tysiąc dziewięćset osiemdziesiątego” → `DATA_URODZENIA`;
   - `test_plain_words_untouched`: „kropka nad i” bez e-maila → bez zmian.
-- [ ] **Krok 2:** testy (`redaction`):
+- [x] **Krok 2:** testy (`redaction`):
   - `test_t10_name_address_phone` (T-10): segment ze słowami „Nazywam się Anna Nowak, mieszkam na ul. Długiej 5 w Krakowie, mój telefon 604 123 456” → wycięte imię i nazwisko, adres i numer (cztery dane), słowa „Nazywam”, „mieszkam” nie;
   - `test_number_split_across_segments`: PESEL rozcięty między dwa segmenty tego samego mówcy → wszystkie słowa wycięte;
   - `test_unsure_words_bystander_only`: słowo z `probability=0.1` → wycięte u osoby postronnej, nie u reportera;
   - `test_redacted_spans_padded_and_merged`: słowa 1000–1200 i 1250–1400, `pad_ms=40` → `[(960, 1440)]`.
-- [ ] **Krok 3:** → FAIL.
-- [ ] **Krok 4:** implementacja.
-- [ ] **Krok 5:** → PASS.
-- [ ] **Krok 6:** commity: `feat(audio): zamieniaj liczby i znaki wypowiedziane słowami na zapis do wykrywania danych`, `feat(audio): oznaczaj dane osobowe w transkrypcji do wycięcia`, `feat(audio): wycinaj niezrozumiałe wypowiedzi osób postronnych`.
+- [x] **Krok 3:** → FAIL.
+- [x] **Krok 4:** implementacja.
+- [x] **Krok 5:** → PASS.
+- [x] **Krok 6:** commity: `feat(audio): zamieniaj liczby i znaki wypowiedziane słowami na zapis do wykrywania danych`, `feat(audio): oznaczaj dane osobowe w transkrypcji do wycięcia`, `feat(audio): wycinaj niezrozumiałe wypowiedzi osób postronnych`.
 
 ### Task 6: rozpoznanie reportera po głosie i po twarzy
 
@@ -255,21 +255,21 @@ Stan `main` na 741f43f. Co z M4 dotyczy M5:
 - Produkuje `velum_engine.audio.reporters`:
   - `reporter_speakers(turns: list[Turn], voices: dict[str, np.ndarray | None], profiles: Sequence[ReporterProfile], visual: VisualContext, settings: AudioSettings) -> set[str]` — mówcy uznani za reportera: najpierw głos (`max(profile.voice @ v) >= voice_accept` dla profili z głosem), potem twarz według reguły z sekcji decyzji (`face_share`, czas widoczności liczony z `frame_ms` i ramek ścieżek `is_reporter`).
 
-- [ ] **Krok 1:** testy (`reporters`, na wektorach syntetycznych i atrapach ścieżek):
+- [x] **Krok 1:** testy (`reporters`, na wektorach syntetycznych i atrapach ścieżek):
   - `test_voice_match_marks_reporter`: wektor mówcy S2 równy wektorowi profilu → `{"S2"}`;
   - `test_voice_below_threshold_is_bystander`: podobieństwo 0,49 → `set()`;
   - `test_face_visible_while_speaking` (T-24 odwrotnie: reporter w kadrze): ścieżka reportera w klatkach tury S1, nie w turach S2 → `{"S1"}`;
   - `test_two_shot_is_ambiguous`: twarz reportera widoczna przez cały czas mowy S1 i S2 → `set()`;
   - `test_offscreen_reporter_needs_voice` (T-24): twarz reportera niewidoczna, profil z głosem pasującym do S1 → `{"S1"}`; ten sam przypadek bez głosu w profilu → `set()`;
   - `test_several_reporters`: dwa profile, dwóch mówców dopasowanych → oba.
-- [ ] **Krok 2:** testy (`voice`, `models`, `tts`):
+- [x] **Krok 2:** testy (`voice`, `models`, `tts`):
   - `test_same_voice_similar`: dwa różne zdania głosem `gosia` → podobieństwo ≥ 0,60;
   - `test_different_voices_dissimilar`: `gosia` i `darkman` → < 0,40;
   - `test_short_speech_returns_none`: 1 s mowy → `None`.
-- [ ] **Krok 3:** → FAIL.
-- [ ] **Krok 4:** implementacja. Progi z testów `voice` zanotuj w `docs/decyzje/0002-modele-mowy.md` (zmierzone wartości na syntezie).
-- [ ] **Krok 5:** → PASS.
-- [ ] **Krok 6:** commity: `feat(audio): licz wektory głosu ECAPA`, `feat(audio): rozpoznawaj reportera po próbce głosu`, `feat(audio): łącz mówcę z twarzą reportera widoczną podczas wypowiedzi`.
+- [x] **Krok 3:** → FAIL.
+- [x] **Krok 4:** implementacja. Progi z testów `voice` zanotuj w `docs/decyzje/0002-modele-mowy.md` (zmierzone wartości na syntezie).
+- [x] **Krok 5:** → PASS.
+- [x] **Krok 6:** commity: `feat(audio): licz wektory głosu ECAPA`, `feat(audio): rozpoznawaj reportera po próbce głosu`, `feat(audio): łącz mówcę z twarzą reportera widoczną podczas wypowiedzi`.
 
 ### Task 7: analizator mowy
 
@@ -288,7 +288,7 @@ Stan `main` na 741f43f. Co z M4 dotyczy M5:
   6. w `finally`: usunięcie referencji do dźwięku, konfiguracji i wektorów profili, `pii.clear_cache()`.
 - `pii.clear_cache() -> None` czyści pamięć `_candidates` (M4 pkt 3); `VisionAnalyzer.finish` usuwa `self.config` i również woła `clear_cache()`.
 
-- [ ] **Krok 1:** testy (atrapy modeli):
+- [x] **Krok 1:** testy (atrapy modeli):
   - `test_segments_have_language_and_speaker`;
   - `test_speech_outside_turns_is_bystander`: atrapa VAD z mową poza turami → segment `nieznany`, `is_reporter=False`;
   - `test_no_speech_returns_empty`: pusta diaryzacja i VAD → `[]`, bez wywołania transkrypcji;
@@ -296,10 +296,10 @@ Stan `main` na 741f43f. Co z M4 dotyczy M5:
   - `test_reporter_voice_skipped_without_profiles`: brak profili → embedder nie jest wołany;
   - `test_state_cleared_after_analyze`: po `analyze` (także po wyjątku w transkrypcji) analizator nie trzyma `config` ani dźwięku, a pamięć `pii` jest pusta;
   - `test_vision_finish_clears_config` (w `test_vision_analyzer.py`).
-- [ ] **Krok 2:** → FAIL.
-- [ ] **Krok 3:** implementacja.
-- [ ] **Krok 4:** → PASS.
-- [ ] **Krok 5:** commity: `feat(audio): analizuj mowę: diaryzacja, transkrypcja, reporter i dane osobowe`, `fix(engine): czyść dane zadania w pamięci workera po analizie`.
+- [x] **Krok 2:** → FAIL.
+- [x] **Krok 3:** implementacja.
+- [x] **Krok 4:** → PASS.
+- [x] **Krok 5:** commity: `feat(audio): analizuj mowę: diaryzacja, transkrypcja, reporter i dane osobowe`, `fix(engine): czyść dane zadania w pamięci workera po analizie`.
 
 ### Task 8: render dźwięku — bip, cisza i kodowanie w kodeku wejścia
 
@@ -318,7 +318,7 @@ Stan `main` na 741f43f. Co z M4 dotyczy M5:
   - inaczej: cały dźwięk dekodowany do pamięci (30 min stereo 48 kHz `float32` ≈ 690 MB — zaakceptowane na serwerze 64 GB; przy 3 renderach naraz zob. ryzyko w „Do rozważenia później”), `apply`, kodowanie enkoderem kodeka wejścia z `sample_rate`, `layout` i `bit_rate` wejścia, mux z obrazem;
   - postęp: obraz 0–80%, dźwięk 80–100% (dla MP3 całość to dźwięk).
 
-- [ ] **Krok 1:** testy:
+- [x] **Krok 1:** testy:
   - `test_beep_replaces_word`: sinus 300 Hz, przedział 1000–1500 ms, `BIP` → w przedziale dominuje 1000 Hz, poza nim 300 Hz;
   - `test_silence_replaces_word`: `CISZA` → RMS w przedziale < −60 dBFS;
   - `test_overlap_is_converted`: reporter 0–4000, osoba postronna 3000–6000 → `converted` obejmuje 3000–6000 (nakładanie należy do osoby postronnej);
@@ -327,10 +327,10 @@ Stan `main` na 741f43f. Co z M4 dotyczy M5:
   - `test_mp3_mono_22050_keeps_parameters`: MP3 mono 22 050 Hz → to samo w wyniku, `libmp3lame`;
   - `test_t04_voice_only_no_video_masks` (T-04): zadanie tylko z kategorią Głos → ramki obrazu wyniku równe wejściu (po dekodowaniu, z tolerancją kodeka jak w M3), dźwięk zmieniony w przedziale mowy osoby postronnej;
   - `test_voice_category_off_copies_audio`: `segments=None` → pakiety dźwięku identyczne jak w wejściu.
-- [ ] **Krok 2:** → FAIL.
-- [ ] **Krok 3:** implementacja.
-- [ ] **Krok 4:** → PASS.
-- [ ] **Krok 5:** commity: `feat(audio): zastępuj wycięte słowa bipem albo ciszą`, `feat(engine): koduj zmieniony dźwięk w kodeku i parametrach wejścia`.
+- [x] **Krok 2:** → FAIL.
+- [x] **Krok 3:** implementacja.
+- [x] **Krok 4:** → PASS.
+- [x] **Krok 5:** commity: `feat(audio): zastępuj wycięte słowa bipem albo ciszą`, `feat(engine): koduj zmieniony dźwięk w kodeku i parametrach wejścia`.
 
 ### Task 9: konwersja głosu (kNN-VC i McAdams)
 
@@ -345,17 +345,17 @@ Stan `main` na 741f43f. Co z M4 dotyczy M5:
   - `make_converter(settings: AudioSettings) -> VoiceConverter` według `voice_method`.
 - `apply` z Task 8 wycina przedziały `converted`, przepróbkowuje do 16 kHz, konwertuje i wraca do częstotliwości wejścia.
 
-- [ ] **Krok 1:** testy:
+- [x] **Krok 1:** testy:
   - `test_mcadams_changes_spectrum_keeps_length`: zdanie z `tts` (albo sygnał z formantami, gdy brak sieci) → ta sama długość, inny przebieg widma (korelacja log-widm < 0,9);
   - `test_parameter_is_random_per_render`: dwa konwertery dla tego samego mówcy → różne `α` (z ustalonym ziarnem atrapy losowania do testu deterministycznego);
   - `test_speakers_get_different_targets` (`KnnVcConverter` z atrapą modelu): mówcy S1 i S2 → różne głosy docelowe;
   - `test_knnvc_hides_speaker` (`models`, `tts`; test dymny NF-13 i T-11): podobieństwo ECAPA między oryginałem `gosia` a jego konwersją < `voice_accept`, a między dwiema konwersjami różnych zdań `gosia` z różnymi głosami docelowymi — także < `voice_accept`;
   - `test_knnvc_keeps_intelligibility` (`models`, `tts`): WER Whispera `tiny` na konwersji ≤ WER na oryginale + 0,25 (WF-21: zrozumiałość; pomiar w M9);
   - `test_knnvc_offline` (`models`): `convert` z `HF_HUB_OFFLINE=1` i zablokowanym `socket.connect` działa.
-- [ ] **Krok 2:** → FAIL.
-- [ ] **Krok 3:** implementacja.
-- [ ] **Krok 4:** → PASS.
-- [ ] **Krok 5:** commity: `feat(audio): zmieniaj głos metodą McAdamsa z losowym współczynnikiem`, `feat(audio): zmieniaj głos konwersją kNN-VC do losowego głosu docelowego`.
+- [x] **Krok 2:** → FAIL.
+- [x] **Krok 3:** implementacja.
+- [x] **Krok 4:** → PASS.
+- [x] **Krok 5:** commity: `feat(audio): zmieniaj głos metodą McAdamsa z losowym współczynnikiem`, `feat(audio): zmieniaj głos konwersją kNN-VC do losowego głosu docelowego`.
 
 ### Task 10: próbka głosu w profilu reportera
 
@@ -376,7 +376,7 @@ Stan `main` na 741f43f. Co z M4 dotyczy M5:
   - `MAX_BODY_BYTES` powiększone o próbkę w base64; Caddy: limit `/api/reporters*` podniesiony odpowiednio, `test_deploy_limits` go sprawdza.
 - Kolejność jak w M4: sesja i rola przed wczytaniem treści.
 
-- [ ] **Krok 1:** testy (backend, atrapa embeddera):
+- [x] **Krok 1:** testy (backend, atrapa embeddera):
   - `test_voice_roundtrip`: `set_voice` → `load` zwraca wektor `(192,)` równy zapisanemu (naprawa błędu `reshape(-1, 512)`);
   - `test_face_and_voice_ciphertexts_not_swappable`: podmiana `voice_enc` na `face_enc` → błąd odszyfrowania;
   - `test_old_face_ciphertext_still_loads`: szyfrogram w wersji `\x01` czytany;
@@ -384,10 +384,10 @@ Stan `main` na 741f43f. Co z M4 dotyczy M5:
   - `test_voice_too_short`: 20 s mowy → 422 z komunikatem;
   - `test_put_voice_requires_admin`: operator i redaktor → 403, bez wczytania treści;
   - `test_mp3_job_accepts_profile_with_voice` (T-23): partia z MP3 i profilem z głosem → zadanie przyjęte; profil bez głosu → „Profil reportera bez próbki głosu” (jak w M4).
-- [ ] **Krok 2:** → FAIL.
-- [ ] **Krok 3:** implementacja (embedder głosu w procesie API ładowany przy pierwszym użyciu, jak `get_photo_embedder`).
-- [ ] **Krok 4:** → PASS.
-- [ ] **Krok 5:** commity: `fix(reporters): odszyfrowuj wektor głosu we właściwym rozmiarze`, `feat(reporters): szyfruj wektory twarzy i głosu z rozróżnieniem w AAD`, `feat(api): przyjmuj próbkę głosu reportera`, `build(deploy): podnieś limit treści dla próbki głosu`.
+- [x] **Krok 2:** → FAIL.
+- [x] **Krok 3:** implementacja (embedder głosu w procesie API ładowany przy pierwszym użyciu, jak `get_photo_embedder`).
+- [x] **Krok 4:** → PASS.
+- [x] **Krok 5:** commity: `fix(reporters): odszyfrowuj wektor głosu we właściwym rozmiarze`, `feat(reporters): szyfruj wektory twarzy i głosu z rozróżnieniem w AAD`, `feat(api): przyjmuj próbkę głosu reportera`, `build(deploy): podnieś limit treści dla próbki głosu`.
 
 ### Task 11: mowa w workerze, render z transkrypcją, napisy i migracja
 
@@ -407,17 +407,17 @@ Stan `main` na 741f43f. Co z M4 dotyczy M5:
 - `analysis_store` zapisuje `language`.
 - `docker-compose.yml` przekazuje `VELUM_WHISPER_MODEL`, `VELUM_VOICE_METHOD`, `VELUM_VOICE_ACCEPT`, `VELUM_ASR_UNSURE`.
 
-- [ ] **Krok 1:** testy:
+- [x] **Krok 1:** testy:
   - `test_srt_marks_redactions`: „mój PESEL to [usunięto] dziękuję” zamiast numeru; kolejne wycięte słowa → jeden znacznik;
   - `test_labels_do_not_leak_names`: etykiety to tylko „Reporter” i „Mówca N”;
   - `test_render_job_with_voice_writes_subtitles` (atrapy analizatorów, Postgres): po renderze istnieją `result.srt` i `result.txt`, a pobranie zwraca treść z `[usunięto]`;
   - `test_subtitles_require_result_permission`: inny operator → 404 jak przy wyniku;
   - `test_segment_language_persisted`;
   - `test_settings_voice_method_validated`: `VELUM_VOICE_METHOD=pitch` → błąd konfiguracji.
-- [ ] **Krok 2:** → FAIL.
-- [ ] **Krok 3:** implementacja.
-- [ ] **Krok 4:** `uv run pytest -q` → PASS; `alembic upgrade head` i `downgrade -1` na czystej bazie.
-- [ ] **Krok 5:** commity: `feat(db): zapisuj język segmentu i napisy wyniku`, `feat(audio): twórz napisy i transkrypcję ze znacznikami [usunięto]`, `feat(jobs): analizuj mowę i zmieniaj dźwięk w workerze`, `feat(api): udostępniaj napisy wyniku`, `build(deploy): przekazuj ustawienia analizy mowy do kontenerów`.
+- [x] **Krok 2:** → FAIL.
+- [x] **Krok 3:** implementacja.
+- [x] **Krok 4:** `uv run pytest -q` → PASS; `alembic upgrade head` i `downgrade -1` na czystej bazie.
+- [x] **Krok 5:** commity: `feat(db): zapisuj język segmentu i napisy wyniku`, `feat(audio): twórz napisy i transkrypcję ze znacznikami [usunięto]`, `feat(jobs): analizuj mowę i zmieniaj dźwięk w workerze`, `feat(api): udostępniaj napisy wyniku`, `build(deploy): przekazuj ustawienia analizy mowy do kontenerów`.
 
 ### Task 12: test całościowy na prawdziwych modelach
 
@@ -427,31 +427,31 @@ Stan `main` na 741f43f. Co z M4 dotyczy M5:
 **Interfejsy:**
 - Konsumuje: `analyze` i `render` z pipeline, `SpeechAnalyzer`, `VisionAnalyzer`, `make_converter`, `tts`, generatory z `engine/tests/assets.py`.
 
-- [ ] **Krok 1:** testy (`models`, Whisper `tiny`, `VELUM_VOICE_METHOD=knnvc`):
+- [x] **Krok 1:** testy (`models`, Whisper `tiny`, `VELUM_VOICE_METHOD=knnvc`):
   - `test_t23_mp3_reporter_and_two_speakers` (T-23): MP3 z reporterem (`gosia`, profil z 30 s innych zdań tym samym głosem) i dwoma rozmówcami (`darkman`, `lessac`) → po renderze podobieństwo ECAPA fragmentów reportera do profilu ≥ `voice_accept`, a rozmówców do ich oryginałów < `voice_accept`;
   - `test_t10_spoken_pii_cut` (T-10): rozmówca mówi imię, nazwisko, adres i telefon → po renderze z `BIP` w przedziałach tych słów dominuje 1 kHz, a transkrypcja wyniku (Whisper na wyniku) nie zawiera nazwiska ani numeru;
   - `test_t24_offscreen_reporter_video` (T-24): MP4 z twarzą rozmówcy (zdjęcie z M4) i głosem reportera spoza kadru → reporter rozpoznany po próbce, głos niezmieniony;
   - `test_language_switch_auto`: pytanie po polsku, odpowiedź po angielsku, `language=auto` → segmenty `pl` i `en`, e-mail po angielsku wycięty;
   - `test_t04_voice_only` (T-04): MP4 tylko z kategorią Głos → brak ścieżek obrazu, głos rozmówcy zmieniony.
-- [ ] **Krok 2:** uruchom; zanotuj czasy analizy i renderu na CPU (do „Realizacji”).
-- [ ] **Krok 3:** commit: `test(audio): sprawdzaj analizę mowy i render na prawdziwych modelach`.
+- [x] **Krok 2:** uruchom; zanotuj czasy analizy i renderu na CPU (do „Realizacji”).
+- [x] **Krok 3:** commit: `test(audio): sprawdzaj analizę mowy i render na prawdziwych modelach`.
 
 ### Task 13: wdrożenie i weryfikacja na działającym stosie
 
 **Pliki:**
 - Zmień: `deploy/backend.Dockerfile`, `docker-compose.yml` (sekret budowania), `README.md`, ten plan (sekcja „Realizacja”)
 
-- [ ] **Krok 1:** Dockerfile: `fetch` modeli mowy, `TORCH_HOME`, `HF_HUB_OFFLINE=1` w obrazie, `libsndfile1` jeśli wymagany; cechy puli głosów i modele czytelne dla `velum` (uid 1000). Rozmiar obrazu przed i po (do „Realizacji”).
-- [ ] **Krok 2:** `docker compose build`, stos z nowym kluczem głównym; skrypt `httpx` poza repozytorium (jak w M4):
+- [x] **Krok 1:** Dockerfile: `fetch` modeli mowy, `TORCH_HOME`, `HF_HUB_OFFLINE=1` w obrazie, `libsndfile1` jeśli wymagany; cechy puli głosów i modele czytelne dla `velum` (uid 1000). Rozmiar obrazu przed i po (do „Realizacji”).
+- [x] **Krok 2:** `docker compose build`, stos z nowym kluczem głównym; skrypt `httpx` poza repozytorium (jak w M4):
   - profil z 3 zdjęciami i próbką 20 s → 422; z próbką 40 s → 201, `has_voice`; w bazie i na dysku brak nagrania (wyszukiwanie fragmentu bajtów, jak w M4);
   - T-23: zadanie MP3 z profilem bez głosu → odrzucone; z głosem → `do_przegladu`, po zatwierdzeniu wynik MP3 z tym samym kodekiem, częstotliwością i liczbą kanałów;
   - T-10 i T-24 jak w Task 12 na stosie; napisy SRT i TXT z `[usunięto]`;
   - T-04: tylko Głos → obraz bez masek;
   - postęp rośnie w trakcie analizy mowy, a `heartbeat_at` nie starzeje się ponad 60 s;
   - działający worker bez dostępu do internetu (`docker compose` z siecią `internal: true` dla workera w teście) przetwarza zadanie.
-- [ ] **Krok 3:** README: „Modele mowy” (pobierane przy budowie obrazu, bez tokenów), „Próbka głosu reportera” (przykład `curl` działający w `sh`, `bash` i `zsh`), opis `VELUM_WHISPER_MODEL`, `VELUM_VOICE_METHOD`, `VELUM_VOICE_ACCEPT`, `VELUM_ASR_UNSURE`.
-- [ ] **Krok 4:** sekcje „Realizacja” i „Do rozważenia później” w tym planie (co najmniej: pamięć renderu przy 3 zadaniach, wagi etapów postępu, wybór mówcy przez redaktora w M6, GPU dla Whispera i kNN-VC, pomiary NF-04, NF-05, NF-13 w M9).
-- [ ] **Krok 5:** commity: `build(deploy): wbuduj modele mowy w obraz workera`, `docs: opisz modele mowy, próbkę głosu i ustawienia analizy mowy`, `docs: uzupełnij plan M5 o realizację i weryfikację`.
+- [x] **Krok 3:** README: „Modele mowy” (pobierane przy budowie obrazu, bez tokenów), „Próbka głosu reportera” (przykład `curl` działający w `sh`, `bash` i `zsh`), opis `VELUM_WHISPER_MODEL`, `VELUM_VOICE_METHOD`, `VELUM_VOICE_ACCEPT`, `VELUM_ASR_UNSURE`.
+- [x] **Krok 4:** sekcje „Realizacja” i „Do rozważenia później” w tym planie (co najmniej: pamięć renderu przy 3 zadaniach, wagi etapów postępu, wybór mówcy przez redaktora w M6, GPU dla Whispera i kNN-VC, pomiary NF-04, NF-05, NF-13 w M9).
+- [x] **Krok 5:** commity: `build(deploy): wbuduj modele mowy w obraz workera`, `docs: opisz modele mowy, próbkę głosu i ustawienia analizy mowy`, `docs: uzupełnij plan M5 o realizację i weryfikację`.
 
 ## Realizacja
 
@@ -497,20 +497,49 @@ Stan `main` na 741f43f. Co z M4 dotyczy M5:
 - **Detekcja twarzy** (Task X1, klatka 1080p, średnia z 10): 1920 — 1090 ms; 640 + 1920 — 1212 ms (+11%); z wektorami ArcFace 1398 i 1550 ms.
 - **Zestawy:** `uv run pytest engine/tests -q` — 340 passed, 2 skipped (557 s); `ruff check` i `ruff format --check` bez błędów.
 
-### Weryfikacja na działającym stosie: NIE WYKONANA
+### Poprawki po uruchomieniu na Dockerze (2026-12-10)
 
-Docker Desktop nie uruchamia silnika na maszynie deweloperskiej (martwe gniazda w `%LOCALAPPDATA%\Docker\run`), więc kroki poniżej czekają na Dockera i **muszą zostać wykonane przed scaleniem**:
+- Napisy zapisywane z końcami linii `\n` niezależnie od systemu (na Windows były `\r\n`); test kodeka MP3 przez `probe`, a nie nazwę dekodera; test próbki głosu szuka w katalogu danych, a nie w całym `%TEMP%`.
+- `uv.lock` z kołami sherpa-onnx dla wszystkich platform (budowa obrazu kończyła się błędem); pamięć podręczna `uv` jako `--mount=type=cache`, poza warstwą obrazu (14,6 GB → 11,4 GB).
+- **Pamięć workera (poważne).** Zadanie z mową zajmuje 4,3–5,8 GiB, a worker miał na sztywno `--concurrency=3`; przy maszynie wirtualnej Dockera 7,4 GiB jądro zabiło proces workera w trakcie renderu T-24, a potem zawiesiła się cała maszyna. Współbieżność zostaje domyślnie 3 (rozdz. 7.2: do 3 plików równolegle; serwer referencyjny ma 64 GB), ale jest ustawiana przez `VELUM_WORKER_CONCURRENCY`, a kontener workera ma limit pamięci `VELUM_WORKER_MEMORY` (domyślnie `24g`), więc po przekroczeniu jądro zabija proces workera, a nie bazę ani maszynę. README opisuje wymagania pamięci i ustawienia dla 8 GB (1 zadanie, `6g`).
+- **Znak życia przy długim braku postępu.** Podczas wczytywania kNN-VC postęp stał na 0,0 nawet ok. 60 s pod obciążeniem i nic nie odświeżało `heartbeat_at`; render został raz uznany za nieaktywny i ponowiony. Ten sam problem dotyczył każdego długiego kroku bez postępu (fragment Whispera lub kNN-VC na obciążonym CPU, dekodowanie i kodowanie dźwięku). `processing.Keepalive` odświeża `heartbeat_at` co 20 s w osobnym wątku i osobnej sesji, tylko dla aktualnej, trwającej próby, i tylko przez `VELUM_JOB_STALE_S` od ostatniego wywołania postępu, więc zabity worker i zawieszona próba są nadal ponawiane. kNN-VC **nie** jest trzymany w pamięci procesu (rozważane w raporcie stanu): dokładałby ok. 1,3 GB na każdy proces workera, a pamięć jest większym problemem niż kilka sekund wczytywania.
+- Dokumentacja: licencje Silero VAD i zależności przechodnich M5, `av` w bibliotekach backendu, limit treści profilu (ok. 98 MB), uwaga o przebudowie obrazu po zmianie `VELUM_WHISPER_MODEL`.
 
-- budowa obrazu (`docker compose build`) z modelami mowy, w tym **rozmiar obrazu przed i po** (nie zmierzony; zmiana to Whisper `large-v3-turbo`, kNN-VC z WavLM-Large, PyTorch CPU, SpeechBrain i modele sherpa-onnx);
-- skrypt `m5_stack_check.py` (httpx, poza repozytorium, napisany, ale nieuruchomiony i niesprawdzony na stosie; opis przygotowania materiałów i nakładki `internal: true` w jego nagłówku) sprawdzający: profil z próbką 20 s → 422, 40 s → 201 i `has_voice`, brak próbki w bazie i na dysku, T-23 (MP3 z profilem bez głosu odrzucone, z głosem wynik z tym samym kodekiem, częstotliwością i liczbą kanałów), T-10 i T-24, napisy SRT i TXT, T-04, postęp w trakcie analizy mowy i `heartbeat_at` nie starszy niż 60 s;
-- praca workera bez dostępu do internetu (sieć `internal: true` w teście), w tym odczyt `torch.hub` z katalogu tylko do odczytu dla użytkownika `velum` (uid 1000); nie potwierdzone, że `torch.hub.load(..., trust_repo=True)` nie próbuje zapisać pliku listy zaufanych repozytoriów w `TORCH_HOME/hub`;
-- **testy backendu z Postgresem** (`uv run pytest backend/tests`): w M5 zebrane (448 testów) i sprawdzone statycznie, ale nieuruchomione, bo testcontainers wymagają Dockera. Dotyczy zadań 2, 10 i 11 (migracja `0006`, szyfrowanie wektora głosu, `POST` i `PUT` próbki głosu, worker, napisy).
+### Weryfikacja (2026-12-10)
 
-Sprawdzone statycznie: `docker compose config -q` (także z `docker-compose.gpu.yml`) przechodzi; argument `VELUM_WHISPER_MODEL` trafia do budowy, a pięć ustawień analizy mowy do wszystkich usług.
+**Testy:** `uv run pytest backend/tests` (Postgres przez testcontainers) — 455 passed; `uv run pytest engine/tests` — 370 passed, 2 skipped na maszynie z modelami mowy (Windows), 349 passed, 23 skipped bez modeli mowy (macOS); `ruff check`, `ruff format --check` bez błędów; `docker compose config -q` (także z `docker-compose.gpu.yml`) przechodzi.
+
+**Obraz:** 5,49 GB (M4) → 11,4 GB (M5, linux/amd64). Warstwy: zależności 2,67 GB, modele 3,9 GB (Whisper 1,6 GB, punkty kontrolne `torch.hub` 1,3 GB, głosy docelowe kNN-VC 438 MB, InsightFace 326 MB, SpeechBrain 80 MB, sherpa 32 MB), pakiety systemowe 457 MB. Obraz buduje się także na linux/arm64.
+
+**Stos** (osobny projekt Compose `velum-m5check`, porty 8080/8443, własny klucz i wolumeny, usunięty po sprawdzeniu; skrypty `httpx` poza repozytorium):
+
+| Sprawdzenie | Wynik |
+|---|---|
+| Profil: próbka 20 s → 422, próbka z 42 s mowy → 201, `has_voice` | PASS |
+| Próbka głosu w zrzucie bazy i w ok. 44 tys. plików backendu i workera | brak, PASS |
+| T-23: MP3 z profilem bez głosu odrzucone; z głosem `gotowe`, wynik MP3 44,1 kHz mono jak wejście | PASS |
+| T-10: SRT i TXT z `[usunięto]`, bez imienia, ulicy i cyfr telefonu | PASS |
+| T-24: głos reportera bez zmian (korelacja 0,995), głos gościa zmieniony, twarze zamaskowane | PASS |
+| T-04: MP4 1280×720, tylko Głos → 0 ścieżek obrazu, 6 segmentów, żaden reportera; podobieństwo ECAPA wyniku do oryginału 0,25, 0,36 i 0,13 (< 0,50); strumienie H.264 1280×720 60 klatek i AAC 48 kHz mono jak wejście; napisy z etykietami „Mówca 1”, „Mówca 2” | PASS |
+| Worker bez internetu (sieć `internal: true`, `urlopen` do Hugging Face kończy się `URLError`): T-04 przetworzone, modele (Whisper, sherpa, ECAPA, kNN-VC z `torch.hub`) czytane z obrazu jako użytkownik `velum` | PASS |
+| Postęp rośnie w trakcie analizy mowy | PASS |
+| `heartbeat_at` ≤ 60 s: przed poprawką najwięcej 59,7 s; po poprawce najwięcej 18,1 s (świeży worker, render z wczytywaniem kNN-VC przy postępie 0) | PASS |
+| `VELUM_WORKER_CONCURRENCY=1`, `VELUM_WORKER_MEMORY=6g`: szczyt workera 4,6 GiB (T-04) | PASS |
+| libsndfile w obrazie | 1.2.2, PASS |
+| Trzy zadania z mową naraz | NIE SPRAWDZONE: maszyny zespołu mają 8 GB dla Dockera; do pomiaru na serwerze referencyjnym (pkt 1 poniżej) |
+
+Czasy na CPU, jedno zadanie naraz (T-23, T-10 i T-24 na Windows, 16 wątków; T-04 na macOS arm64, 12 rdzeni, maszyna wirtualna 8 GB):
+
+| Zadanie | Analiza | Render | Szczyt pamięci workera |
+|---|---|---|---|
+| T-23 (MP3) | 181 s | 37 s | 4,3 GiB |
+| T-10 | 127 s | 44 s | 5,1 GiB |
+| T-24 (MP4, twarze i mowa) | 331 s | 68 s | 5,8 GiB |
+| T-04 (MP4 30 s, tylko Głos) | 52 s | 31–38 s | 4,6 GiB |
 
 ## Do rozważenia później
 
-1. **Pamięć renderu przy trzech zadaniach.** Render dekoduje cały dźwięk do pamięci (30 min stereo 48 kHz `float32` ≈ 690 MB, szczyt `decode_audio` ok. 3 razy tyle), a każdy z trzech procesów workera ładuje własne modele (Whisper, WavLM-Large, ECAPA). Zmierzyć szczyt pamięci przy trzech zadaniach naraz i ewentualnie przetwarzać dźwięk strumieniowo albo ograniczyć współbieżność renderu.
+1. **Pamięć przy trzech zadaniach (do zmierzenia na serwerze referencyjnym).** Render dekoduje cały dźwięk do pamięci (30 min stereo 48 kHz `float32` ≈ 690 MB, szczyt `decode_audio` ok. 3 razy tyle), a każdy z trzech procesów workera ładuje własne modele (Whisper, WavLM-Large, ECAPA). Zmierzyć szczyt pamięci przy trzech zadaniach naraz i ewentualnie przetwarzać dźwięk strumieniowo albo ograniczyć współbieżność renderu.
 2. **Wagi etapów postępu (M3 pkt 3).** `_Phases` dzieli postęp po równo między obraz i mowę, a analiza mowy na CPU (Whisper, diaryzacja) trwa wielokrotnie dłużej od analizy obrazu z krokiem 5; pasek postępu i szacowany czas są przez to nierówne. Do zmierzenia na materiale 30 min i ustawienia wag.
 3. **Wybór mówcy przez redaktora (M6).** Reporter widoczny w kadrze z drugą osobą nie jest rozstrzygany regułą twarzy i jest traktowany jak osoba postronna (głos zmieniony); redaktor powinien móc wskazać mówcę i przywrócić niezrozumiałe fragmenty (`niezrozumiale`), oraz zobaczyć ostrzeżenie w konfiguracji zadania.
 4. **GPU dla Whispera i kNN-VC.** Obraz ma PyTorch w wersji CPU i `faster-whisper` na CPU; `docker-compose.gpu.yml` nie przyspiesza mowy. kNN-VC kosztuje 0,53 s zegarowo na 1 s dźwięku, więc 30 min rozmowy to ok. 16 min samego renderu. Wariant obrazu z CUDA (`torch`, `ctranslate2`) i pomiar na serwerze referencyjnym.
@@ -525,3 +554,5 @@ Sprawdzone statycznie: `docker compose config -q` (także z `docker-compose.gpu.
 13. **Drobne:** w `.env.example` jest już `VELUM_DIARIZATION_THRESHOLD` (teraz czytany); `torch_hub_dir` używa prywatnego `torch.hub._hub_dir`; `mean_var_norm_emb` jest ładowane, choć `embed` go nie używa; fabryki analizatora typowane jako `object` zamiast `Protocol`; ogólny komunikat błędu przy braku modeli mowy w obrazie; łączenie fragmentów 30 s bez przejścia.
 14. **Wykrywanie aktywnego mówcy (M6).** Reguła twarzy nie wie, kto w kadrze mówi; przy jednym mówcy w diaryzacji albo drugim mówcy krótszym niż 3 s lub 10% mowy nie rozstrzyga i reporter bez próbki głosu ma zmieniony głos. Wykrywanie ruchu ust (active speaker detection) albo wybór mówcy przez redaktora w M6 rozstrzygną te przypadki; progi 3 s i 10% do sprawdzenia na prawdziwych nagraniach (M9).
 15. **Segmenty osób postronnych bez słów** są wycinane w całości (bip na całej wypowiedzi, także na szumie lub muzyce wziętych przez diaryzację za mowę). M6 potrzebuje sposobu, by redaktor przywrócił taki segment (segment nie ma słowa, które można odznaczyć).
+16. **WF-19 w wideo bez kategorii Twarze.** Analiza obrazu działa tylko przy kategorii Twarze lub Tekst, a twarze są wykrywane tylko przy kategorii Twarze. W zadaniu wideo z kategorią Głos bez Twarzy reportera z profilem bez próbki głosu nie da się więc rozpoznać i jego głos jest zmieniany (bez komunikatu; błąd po bezpiecznej stronie). Do decyzji: odrzucać takie połączenie jak dla MP3, wykrywać twarze na potrzeby rozpoznania reportera bez masek albo ostrzegać w konfiguracji zadania (M6).
+17. **Drobne z przeglądu końcowego:** `_reporters` ładuje ECAPA i liczy wektory mówców także wtedy, gdy żaden wybrany profil nie ma próbki głosu (zbędna pamięć i czas); `reporters.set_voice` nie sprawdza kształtu wektora (192); próbka głosu w surowym AAC (ADTS) jest odrzucana, choć plan wymienia „M4A/AAC” (komunikat mówi „WAV, MP3, M4A”); przykłady `curl` w README nie pokazują, jak uzyskać `cookies.txt` (logowanie z 2FA).
