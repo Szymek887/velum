@@ -38,10 +38,12 @@ Oryginały i dane pośrednie zadań są zapisywane na wolumenie `velum-data` wy�
 
 Zadania Celery trafiają do dwóch kolejek obsługiwanych przez osobne kontenery:
 
-- `processing` (usługa `worker`, najwyżej 3 zadania naraz): analiza materiału i render wyniku;
+- `processing` (usługa `worker`, domyślnie najwyżej 3 zadania naraz): analiza materiału i render wyniku;
 - `maintenance` (usługa `maintenance`): retencja co 30 s i watchdog co 60 s.
 
-Worker zapisuje postęp, przewidywany czas do końca i znak życia (`heartbeat_at`) najwyżej co 2 s. Gdy znak życia zadania w stanie `analiza` lub `eksport` jest starszy niż `VELUM_JOB_STALE_S` (domyślnie 300 s), na przykład po zabiciu workera, watchdog zleca je ponownie. Analiza i render mają osobny limit trzech prób; gdy trzecia próba etapu też zostanie przerwana, zadanie przechodzi w stan `blad`. Błąd samego materiału (np. uszkodzony plik) daje `blad` od razu, bez ponawiania. Każde zlecenie ma numer próby, więc spóźniona wiadomość ze starej próby niczego nie nadpisuje.
+**Pamięć.** Każdy proces workera ładuje własne modele (obraz, Whisper, diaryzacja, ECAPA, kNN-VC). Zadanie z mową zajmuje do ok. 6 GB pamięci (zmierzone na CPU: 4,3–5,8 GB), więc trzy zadania naraz potrzebują ok. 18 GB dla samego workera; serwer referencyjny ma 64 GB. Liczbę zadań naraz ustawia `VELUM_WORKER_CONCURRENCY` (domyślnie 3), a limit pamięci kontenera `VELUM_WORKER_MEMORY` (domyślnie `24g`). Po przekroczeniu limitu jądro zabija proces workera, a nie bazę ani całą maszynę wirtualną Dockera, i zadanie wraca do kolejki. Na komputerze z 8 GB dla Dockera (np. Docker Desktop) ustaw w `.env` `VELUM_WORKER_CONCURRENCY=1` i `VELUM_WORKER_MEMORY=6g`; przy trzech zadaniach na takiej maszynie jądro zabijało workera, a później zawieszała się cała maszyna wirtualna.
+
+Worker zapisuje postęp, przewidywany czas do końca i znak życia (`heartbeat_at`) najwyżej co 2 s. Gdy postęp długo stoi (ładowanie modeli mowy, długi fragment transkrypcji lub zmiany głosu na obciążonym procesorze), osobny wątek odświeża znak życia co 20 s, ale tylko przez `VELUM_JOB_STALE_S` od ostatniego zgłoszenia postępu, więc zawieszone zadanie nadal zostanie ponowione. Gdy znak życia zadania w stanie `analiza` lub `eksport` jest starszy niż `VELUM_JOB_STALE_S` (domyślnie 300 s), na przykład po zabiciu workera, watchdog zleca je ponownie. Analiza i render mają osobny limit trzech prób; gdy trzecia próba etapu też zostanie przerwana, zadanie przechodzi w stan `blad`. Błąd samego materiału (np. uszkodzony plik) daje `blad` od razu, bez ponawiania. Każde zlecenie ma numer próby, więc spóźniona wiadomość ze starej próby niczego nie nadpisuje.
 
 Zadanie czekające w kolejce (`w_kolejce` albo `zatwierdzone`) dłużej niż `VELUM_JOB_REQUEUE_S` (domyślnie 3600 s) dostaje to samo zlecenie jeszcze raz, na wypadek gdyby wiadomość zaginęła w drodze do Redis. Duplikat jest pomijany, więc przy długiej kolejce nic złego się nie dzieje.
 
