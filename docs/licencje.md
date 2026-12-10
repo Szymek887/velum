@@ -18,6 +18,7 @@ Wersje pochodzą z `uv.lock`, a licencje bibliotek z metadanych pakietów. Licen
 | WeSpeaker ResNet34 VoxCeleb (`wespeaker_en_voxceleb_resnet34_LM.onnx`) | wektory mówców w diaryzacji | wydanie `speaker-recongition-models` projektu sherpa-onnx | kod WeSpeaker: Apache-2.0; **licencję wag z karty modelu sprawdzić przy wdrożeniu** (model wytrenowany na VoxCeleb) | do sprawdzenia warunków wag i zbioru VoxCeleb |
 | ECAPA-TDNN VoxCeleb (`speechbrain/spkrec-ecapa-voxceleb`) | rozpoznanie reportera po głosie | SpeechBrain, Hugging Face | Apache-2.0 (model wytrenowany na VoxCeleb) | do sprawdzenia warunków zbioru VoxCeleb |
 | WavLM-Large i HiFi-GAN (kNN-VC) | zmiana głosu | `bshall/knn-vc`, wydanie `v0.1` | kNN-VC: MIT; WavLM: MIT | bez ograniczeń |
+| Silero VAD (`silero_vad_v6.onnx`, w pakiecie `faster-whisper`) | wykrywanie mowy (mowa poza turami diaryzacji, długość mowy w próbce głosu) | `snakers4/silero-vad` | MIT | bez ograniczeń |
 | LibriSpeech `test-clean`, 8 mówców po ok. 5 min | głosy docelowe zmiany głosu (zapisane tylko jako cechy WavLM; nagrań nie przechowujemy) | OpenSLR | CC BY 4.0 (wymagane uznanie autorstwa: Panayotov i in.) | bez ograniczeń, z uznaniem autorstwa |
 | Piper i głosy `pl_PL-gosia-medium`, `pl_PL-darkman-medium`, `en_US-lessac-medium`, `en_US-ryan-medium` | synteza nagrań do testów (tylko grupa `dev`, nie trafia do obrazu) | `rhasspy/piper-voices` | głosy: licencje z kart modeli; pakiet `piper-tts` 1.9.0: GPL-3.0-or-later (nie MIT, jak sądzono przy planowaniu) | nie dotyczy: tylko testy |
 
@@ -55,12 +56,28 @@ Biblioteki ciągnięte pośrednio przez pakiety wizji, nieujęte wcześniej w li
 | `protobuf` | BSD-3-Clause | `onnx` |
 | `requests` | Apache-2.0 | wiele pakietów |
 
+### Zależności przechodnie M5
+
+Biblioteki ciągnięte pośrednio przez pakiety mowy. Nowych licencji GPL i AGPL nie ma.
+
+| Paczka | Licencja | Skąd |
+|---|---|---|
+| `soundfile` | BSD-3-Clause (koło zawiera `libsndfile`, LGPL-2.1) | `speechbrain` |
+| `joblib`, `cloudpickle` | BSD-3-Clause | `speechbrain` |
+| `tokenizers` | Apache-2.0 | `faster-whisper` |
+| `sympy`, `mpmath` | BSD-3-Clause | `torch` |
+| `fsspec`, `filelock` | BSD-3-Clause, MIT | `torch`, `huggingface-hub` |
+| `ruamel.yaml` | MIT | `hyperpyyaml` |
+| `hf-xet`, `httpx2`, `httpcore2`, `truststore` | Apache-2.0, BSD-3-Clause, BSD-3-Clause, MIT | `huggingface-hub` |
+| `pathvalidate` | MIT | `piper-tts` (tylko grupa `dev`, nie trafia do obrazu) |
+
 ## Biblioteki backendu (`backend`)
 
 | Paczka | Licencja | Uwagi |
 |---|---|---|
 | `fastapi`, `pydantic`, `pydantic-settings`, `sqlalchemy`, `alembic`, `redis`, `argon2-cffi`, `pyotp` | MIT | |
 | `uvicorn`, `celery`, `httpx` | BSD-3-Clause | |
+| `av` (PyAV) | BSD-3-Clause | dekodowanie próbki głosu (M5); wersja i uwagi o GPL jak w silniku |
 | `cryptography` | Apache-2.0 lub BSD-3-Clause | |
 | `psycopg` | LGPL-3.0 | używany jako biblioteka, bez zmian |
 | `tzdata` | Apache-2.0 | |

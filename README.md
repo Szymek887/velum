@@ -110,7 +110,7 @@ curl -k -b cookies.txt -X PUT -H "Origin: https://localhost" -H "Content-Type: a
 rm body.json
 ```
 
-Odpowiedź zawiera `"has_voice": true`. Próbka krótsza niż 30 s mowy daje 422. Przy zakładaniu profilu to samo pole `voice` dodaje się obok `photos` w treści z poprzedniej sekcji. Napisy i transkrypcję gotowego wyniku (z `[usunięto]` w miejscu wyciętych słów) pobiera `GET /api/jobs/{id}/result/subtitles?format=srt` albo `format=txt`.
+Odpowiedź zawiera `"has_voice": true`. Próbka krótsza niż 30 s mowy daje 422. Przy zakładaniu profilu to samo pole `voice` dodaje się obok `photos` w treści z sekcji „Profile reporterów” poniżej. Napisy i transkrypcję gotowego wyniku (z `[usunięto]` w miejscu wyciętych słów) pobiera `GET /api/jobs/{id}/result/subtitles?format=srt` albo `format=txt`.
 
 ### Profile reporterów
 
@@ -130,7 +130,7 @@ curl -k -b cookies.txt -H "Origin: https://localhost" -H "Content-Type: applicat
 rm body.json
 ```
 
-Treść żądania może mieć najwyżej ok. 70 MB (10 zdjęć po 5 MB). Backend wczytuje ją dopiero po sprawdzeniu sesji i roli administratora.
+Treść żądania może mieć najwyżej ok. 98 MB (10 zdjęć po 5 MB i próbka głosu do 20 MB, wszystko w base64). Backend wczytuje ją dopiero po sprawdzeniu sesji i roli administratora.
 
 Lista profili to `GET /api/reporters`, a usunięcie `DELETE /api/reporters/{id}`. Identyfikatory profili podaje się przy tworzeniu zadania w polu `reporter_ids`; twarz reportera nie jest wtedy maskowana. Plik MP3 można powiązać tylko z profilem, który ma próbkę głosu (zob. „Próbka głosu reportera”).
 
