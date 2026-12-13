@@ -1,13 +1,20 @@
 import { render, screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 import { expectNoAxeViolations } from './test/axe'
+import { mockApi } from './test/mockApi'
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
 
 describe('App', () => {
-  it('renders the start page without accessibility violations', async () => {
+  it('starts on the login page when there is no session', async () => {
+    mockApi({ 'GET /api/auth/me': { status: 401, body: { detail: 'Wymagane zalogowanie' } } })
     const { container } = render(<App />)
 
-    expect(screen.getByRole('heading', { level: 1, name: 'Velum' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Velum' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Logowanie' })).toBeInTheDocument()
     await expectNoAxeViolations(container)
   })
 })
