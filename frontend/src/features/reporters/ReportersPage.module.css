@@ -1,0 +1,124 @@
+.voice {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.actions {
+  text-align: end;
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+
+.photosField {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+.label {
+  margin: 0;
+  font-weight: 600;
+}
+
+.hint {
+  margin: 0;
+  color: var(--c-muted);
+  font-size: var(--fs-sm);
+}
+
+.pick {
+  margin-top: var(--sp-2);
+}
+
+.browse {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: var(--control-h);
+  padding: 0 var(--sp-4);
+  border: 1px solid var(--c-border-strong);
+  border-radius: var(--radius);
+  background: var(--c-surface);
+  color: var(--c-text);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* Etykieta pełni rolę przycisku: fokus ukrytego pola pliku ma być widoczny na niej. */
+.pick:focus-within .browse {
+  outline: 3px solid var(--c-focus);
+  outline-offset: 2px;
+}
+
+.browse[data-disabled] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.thumbs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  gap: var(--sp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.thumb {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  padding: var(--sp-1);
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-sm);
+}
+
+.thumb img,
+.noPreview {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 2px;
+  background: var(--c-surface-2);
+}
+
+.thumbName {
+  overflow: hidden;
+  color: var(--c-muted);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.thumbRemove {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--c-text);
+  color: var(--c-bg);
+  cursor: pointer;
+}
+
+.problems {
+  margin: 0;
+  padding-inline-start: var(--sp-5);
+  color: var(--c-danger);
+}
+
+.formActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+}
