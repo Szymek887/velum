@@ -38,6 +38,7 @@ describe('profile reporterów', () => {
     expect(rows[2]).toHaveTextContent('Brak — rozpoznawanie tylko po twarzy')
     expect(screen.queryByRole('button', { name: 'Dodaj profil' })).toBeNull()
     expect(screen.queryByRole('button', { name: /Usuń/ })).toBeNull()
+    expect(screen.queryByLabelText(/próbkę głosu/)).toBeNull()
   })
 
   it('creates a profile from photos sent as base64, never kept in web storage', async () => {
@@ -104,6 +105,47 @@ describe('profile reporterów', () => {
     await user.click(dialog.getByRole('button', { name: 'Usuń profil' }))
     await waitFor(() => expect(screen.queryByText('Piotr Lis', { selector: 'td' })).toBeNull())
     expect(api.callsTo('DELETE', '/api/reporters/2')).toHaveLength(1)
+  })
+
+  it('sends an optional voice sample with a new profile and checks its format first', async () => {
+    const user = userEvent.setup({ applyAccept: false })
+    const { api } = setup('admin', {
+      'POST /api/reporters': { status: 201, body: { id: 3, name: 'Jan', has_voice: true, photo_count: 3, created_at: '' } },
+    })
+    await user.click(await screen.findByRole('button', { name: 'Dodaj profil' }))
+    const dialog = within(screen.getByRole('dialog'))
+    await user.type(dialog.getByLabelText('Nazwa profilu'), 'Jan')
+    await user.upload(dialog.getByLabelText('Wybierz zdjęcia twarzy'), [jpeg('a.jpg'), jpeg('b.jpg'), jpeg('c.jpg')])
+    const voiceInput = dialog.getByLabelText('Wybierz próbkę głosu')
+    await user.upload(voiceInput, new File(['x'], 'glos.ogg', { type: 'audio/ogg' }))
+    expect(dialog.getByText('glos.ogg: próbka głosu musi być w formacie WAV, MP3 lub M4A.')).toBeInTheDocument()
+    const sample = new File([new Uint8Array(16).fill(7)], 'glos.M4A', { type: '' })
+    await user.upload(voiceInput, sample)
+    expect(dialog.getByText(/glos\.M4A/)).toBeInTheDocument()
+    await user.click(dialog.getByRole('button', { name: 'Utwórz profil' }))
+    await waitFor(() => expect(api.callsTo('POST', '/api/reporters')).toHaveLength(1))
+    expect((api.callsTo('POST', '/api/reporters')[0].body as { voice: string }).voice).toBe(await toBase64(sample))
+  })
+
+  it('adds a voice sample to an existing profile and reports a rejected sample', async () => {
+    const user = userEvent.setup()
+    let reject = true
+    const { api } = setup('admin', {
+      'PUT /api/reporters/2/voice': () =>
+        reject
+          ? { status: 422, body: { detail: 'Próbka głosu musi zawierać co najmniej 30 s mowy' } }
+          : { body: { id: 2, name: 'Piotr Lis', has_voice: true } },
+    })
+    const input = await screen.findByLabelText('Dodaj próbkę głosu: Piotr Lis')
+    const sample = new File([new Uint8Array(8)], 'piotr.wav', { type: 'audio/wav' })
+    await user.upload(input, sample)
+    expect(await screen.findByText('Próbka głosu musi zawierać co najmniej 30 s mowy')).toBeInTheDocument()
+
+    reject = false
+    await user.upload(screen.getByLabelText('Dodaj próbkę głosu: Piotr Lis'), sample)
+    expect(await screen.findByText('Zapisano próbkę głosu: Piotr Lis.')).toBeInTheDocument()
+    expect(screen.getByLabelText('Zmień próbkę głosu: Piotr Lis')).toBeInTheDocument()
+    expect(api.callsTo('PUT', '/api/reporters/2/voice')[1].body).toEqual({ voice: await toBase64(sample) })
   })
 
   it('has no accessibility violations, also with the form open', async () => {

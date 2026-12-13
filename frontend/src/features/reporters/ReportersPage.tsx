@@ -11,6 +11,7 @@ import { Spinner } from '../../ui/Spinner'
 import { useToast } from '../../ui/Toast'
 import { useAuth } from '../auth/AuthProvider'
 import { ReporterForm } from './ReporterForm'
+import { VoiceUpload } from './VoiceUpload'
 import styles from './ReportersPage.module.css'
 
 export default function ReportersPage() {
@@ -78,10 +79,13 @@ export default function ReportersPage() {
               <tr key={r.id}>
                 <td>{r.name}</td>
                 <td>
-                  <span className={styles.voice}>
-                    {r.has_voice ? <Mic aria-hidden="true" size={16} /> : <MicOff aria-hidden="true" size={16} />}
-                    {r.has_voice ? 'Jest — głos rozpoznawany' : 'Brak — rozpoznawanie tylko po twarzy'}
-                  </span>
+                  <div className={styles.voiceCell}>
+                    <span className={styles.voice}>
+                      {r.has_voice ? <Mic aria-hidden="true" size={16} /> : <MicOff aria-hidden="true" size={16} />}
+                      {r.has_voice ? 'Jest — głos rozpoznawany' : 'Brak — rozpoznawanie tylko po twarzy'}
+                    </span>
+                    {isAdmin ? <VoiceUpload reporter={r} /> : null}
+                  </div>
                 </td>
                 {isAdmin ? (
                   <td className={styles.actions}>

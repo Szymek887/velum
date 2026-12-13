@@ -122,3 +122,23 @@
   justify-content: flex-end;
   gap: var(--sp-2);
 }
+
+.voiceChosen {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: var(--sp-2) 0 0;
+  font-size: var(--fs-sm);
+}
+
+.voiceCell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.voiceUpload {
+  font-size: var(--fs-sm);
+}

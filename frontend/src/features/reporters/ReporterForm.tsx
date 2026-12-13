@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { ImagePlus, X } from 'lucide-react'
+import { ImagePlus, Mic, X } from 'lucide-react'
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react'
 import { reporters } from '../../api/endpoints'
 import { formatBytes } from '../../format'
@@ -8,7 +8,7 @@ import { Dialog } from '../../ui/Dialog'
 import { TextField } from '../../ui/fields'
 import { Alert } from '../../ui/parts'
 import { useToast } from '../../ui/Toast'
-import { MAX_PHOTOS, MIN_PHOTOS, PHOTO_TYPES, photoProblem, toBase64 } from './photos'
+import { MAX_PHOTOS, MIN_PHOTOS, PHOTO_TYPES, VOICE_ACCEPT, VOICE_HINT, photoProblem, toBase64, voiceProblem } from './photos'
 import styles from './ReportersPage.module.css'
 
 interface Photo {
@@ -31,6 +31,9 @@ export function ReporterForm({ open, onOpenChange }: { open: boolean; onOpenChan
   const [name, setName] = useState('')
   const [photos, setPhotos] = useState<Photo[]>([])
   const [problems, setProblems] = useState<string[]>([])
+  const [voice, setVoice] = useState<File | null>(null)
+  const [voiceError, setVoiceError] = useState<string | null>(null)
+  const voiceId = useId()
   const [nameError, setNameError] = useState<string | null>(null)
 
   const photosRef = useRef(photos)
@@ -45,11 +48,18 @@ export function ReporterForm({ open, onOpenChange }: { open: boolean; onOpenChan
     setName('')
     setProblems([])
     setNameError(null)
+    setVoice(null)
+    setVoiceError(null)
     create.reset()
   }
 
   const create = useMutation({
-    mutationFn: async () => reporters.create(name.trim(), await Promise.all(photos.map((p) => toBase64(p.file)))),
+    mutationFn: async () =>
+      reporters.create(
+        name.trim(),
+        await Promise.all(photos.map((p) => toBase64(p.file))),
+        voice ? await toBase64(voice) : undefined,
+      ),
     onSuccess: (reporter) => {
       void client.invalidateQueries({ queryKey: ['reporters'] })
       notify(`Dodano profil: ${reporter.name}.`, 'success')
@@ -155,6 +165,45 @@ export function ReporterForm({ open, onOpenChange }: { open: boolean; onOpenChan
             ))}
           </ul>
         )}
+        <div className={styles.photosField}>
+          <p className={styles.label}>Próbka głosu (opcjonalnie)</p>
+          <p className={styles.hint} id={`${voiceId}-hint`}>
+            {VOICE_HINT} Bez próbki reporter jest rozpoznawany tylko po twarzy.
+          </p>
+          <div className={styles.pick}>
+            <label htmlFor={voiceId} className={styles.browse}>
+              <Mic aria-hidden="true" size={16} /> {voice ? 'Zmień próbkę głosu' : 'Wybierz próbkę głosu'}
+            </label>
+            <input
+              id={voiceId}
+              type="file"
+              accept={VOICE_ACCEPT}
+              className="visually-hidden"
+              aria-describedby={`${voiceId}-hint`}
+              onChange={(e) => {
+                const file = e.target.files?.[0] ?? null
+                e.target.value = ''
+                if (!file) return
+                const problem = voiceProblem(file)
+                setVoiceError(problem)
+                setVoice(problem ? null : file)
+              }}
+            />
+          </div>
+          {voice ? (
+            <p className={styles.voiceChosen}>
+              {voice.name} ({formatBytes(voice.size)}){' '}
+              <Button size="sm" variant="ghost" onClick={() => setVoice(null)}>
+                Usuń próbkę
+              </Button>
+            </p>
+          ) : null}
+          {voiceError ? (
+            <p className={styles.problems} role="alert">
+              {voiceError}
+            </p>
+          ) : null}
+        </div>
         {problems.length > 0 && (
           <ul className={styles.problems} role="alert">
             {problems.map((p) => (
@@ -178,7 +227,7 @@ export function ReporterForm({ open, onOpenChange }: { open: boolean; onOpenChan
             Anuluj
           </Button>
           <Button type="submit" variant="primary" loading={create.isPending}>
-            Utwórz profil
+            {create.isPending && voice ? 'Przetwarzanie próbki…' : 'Utwórz profil'}
           </Button>
         </div>
       </form>
