@@ -217,14 +217,29 @@ class _WordIndex:
         return first, last
 
 
+def _title(word: str) -> str:
+    return word.title() if word.isupper() and len(word) > 1 else word
+
+
 def _names(words: Sequence[str], language: Language) -> list[Span]:
-    index = _WordIndex(words)
+    # Modele NER prawie nie rozpoznają nazwisk wersalikami („KALLE VISTER”, częste na
+    # plakatach i listach kandydatów), więc tekst z wersalikami sprawdzają też po zamianie
+    # na zapis tytułowy; indeksy słów się nie zmieniają. Z tej wersji liczy się tylko imię
+    # z nazwiskiem (co najmniej dwa słowa): pojedyncze słowo wersalikami to zwykle logo albo
+    # szyld („VOA”), które model po zamianie bierze za imię.
+    variants = [list(words)]
+    titled = [_title(w) for w in words]
+    if titled != variants[0]:
+        variants.append(titled)
     spans = []
-    for name in _NER_MODELS[language]:
-        for ent in _nlp(name)(index.text).ents:
-            if ent.label_ in _NER_LABELS:
-                first, last = index.words(ent.start_char, ent.end_char)
-                spans.append(Span(first, last, PiiType.IMIE_NAZWISKO))
+    for titled_variant, variant in enumerate(variants):
+        index = _WordIndex(variant)
+        for name in _NER_MODELS[language]:
+            for ent in _nlp(name)(index.text).ents:
+                if ent.label_ in _NER_LABELS:
+                    first, last = index.words(ent.start_char, ent.end_char)
+                    if not titled_variant or last - first >= 2:
+                        spans.append(Span(first, last, PiiType.IMIE_NAZWISKO))
     return spans
 
 

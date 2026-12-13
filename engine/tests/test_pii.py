@@ -194,3 +194,13 @@ def test_entity_mapping_is_fast_on_long_transcripts():
     spans = [index.words(i * 6, i * 6 + 5) for i in range(0, 20_000, 2)]
     assert spans[:2] == [(0, 1), (2, 3)]
     assert time.perf_counter() - started < 0.5
+
+
+def test_person_name_in_capitals():
+    # Listy kandydatów i plakaty: imię i nazwisko wersalikami.
+    assert _types(["ALLAN", "UNT"], Language.EN) == [(0, 2, PiiType.IMIE_NAZWISKO)]
+
+
+def test_single_capitalised_word_is_not_a_name():
+    # Logo albo szyld wersalikami nie staje się imieniem po zamianie na zapis tytułowy.
+    assert _types(["VOA"], Language.EN) == []
