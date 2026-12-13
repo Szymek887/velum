@@ -5,9 +5,11 @@ w pamięci procesu (rozdz. 7.2); dziennik audytu nie zawiera ich treści (WF-43)
 """
 
 import uuid
+from collections.abc import Iterator
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -18,6 +20,8 @@ from app.db import get_db
 from app.deps import client_ip, require_roles
 from app.models import Job, JobStatus, Role, SpeechSegment, Track, User
 from app.vault.service import Vault, VaultNotFoundError, get_vault
+from app.vault.stream import DecryptingReader
+from velum_engine.contract import Container
 
 router = APIRouter(prefix="/api/jobs", tags=["review"])
 
@@ -116,3 +120,110 @@ def read_analysis(job_id: uuid.UUID, request: Request, user: Viewer, db: DbSessi
     )
     db.commit()
     return out
+
+
+MEDIA_TYPES = {
+    Container.MP4: "video/mp4",
+    Container.MOV: "video/quicktime",
+    Container.MP3: "audio/mpeg",
+}
+STREAM_PIECE = 256 * 1024
+
+
+class RangeNotSatisfiable(Exception):
+    """Zakres poza plikiem (416); celowo nie ``ValueError``, które oznacza nieczytelny nagłówek."""
+
+
+def parse_range(header: str | None, size: int) -> tuple[int, int] | None:
+    """Jeden zakres ``bytes=`` jako ``(start, koniec)`` włącznie; ``None`` to cały plik.
+
+    Kilka zakresów naraz i nagłówek nieczytelny dają cały plik (RFC 9110 pozwala je pominąć),
+    a zakres poza plikiem albo odwrócony daje 416.
+    """
+    if not header or not header.startswith("bytes=") or "," in header:
+        return None
+    first, _, last = header[len("bytes=") :].strip().partition("-")
+    try:
+        if first == "":
+            suffix = int(last)
+            if suffix <= 0 or size == 0:
+                raise RangeNotSatisfiable
+            return max(0, size - suffix), size - 1
+        start = int(first)
+        end = int(last) if last else size - 1
+    except ValueError:
+        return None
+    if start >= size or start > end:
+        raise RangeNotSatisfiable
+    return start, min(end, size - 1)
+
+
+def _pieces(reader: DecryptingReader, start: int, length: int) -> Iterator[bytes]:
+    try:
+        reader.seek(start)
+        left = length
+        while left > 0:
+            piece = reader.read(min(STREAM_PIECE, left))
+            if not piece:
+                break
+            left -= len(piece)
+            yield piece
+    finally:
+        reader.close()
+
+
+@router.get("/{job_id}/original", response_model=None)
+def stream_original(
+    job_id: uuid.UUID,
+    request: Request,
+    user: Viewer,
+    db: DbSession,
+    range_header: Annotated[str | None, Header(alias="range")] = None,
+) -> Response:
+    """Oryginał do odtwarzacza w przeglądzie: odszyfrowywany porcjami w pamięci, bez kopii."""
+    job = in_review(visible_job(db, job_id, user))
+    try:
+        reader = get_vault(db).original_reader(job.id)
+    except VaultNotFoundError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, NOT_FOUND) from None
+    size = reader.seek(0, 2)
+    try:
+        selected = parse_range(range_header, size)
+    except RangeNotSatisfiable:
+        reader.close()
+        return Response(
+            status_code=status.HTTP_416_RANGE_NOT_SATISFIABLE,
+            headers={"Content-Range": f"bytes */{size}"},
+        )
+    start, end = selected if selected else (0, size - 1)
+    if start == 0:
+        # Jeden wpis na rozpoczęcie odtwarzania, nie na każde przewinięcie (żądanie zakresu).
+        audit.record(
+            db,
+            Action.REVIEW_ORIGINAL_VIEWED,
+            user_id=user.id,
+            ip=client_ip(request),
+            object_type="job",
+            object_id=job.id,
+        )
+        db.commit()
+    length = end - start + 1
+    headers = {
+        "Accept-Ranges": "bytes",
+        "Content-Length": str(length),
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+    }
+    if selected:
+        headers["Content-Range"] = f"bytes {start}-{end}/{size}"
+    media_type = (
+        MEDIA_TYPES.get(job.container, "application/octet-stream")
+        if job.container
+        else "application/octet-stream"
+    )
+    return StreamingResponse(
+        _pieces(reader, start, length),
+        status_code=status.HTTP_206_PARTIAL_CONTENT if selected else status.HTTP_200_OK,
+        media_type=media_type,
+        headers=headers,
+    )
