@@ -291,8 +291,13 @@ def _region(frame: np.ndarray, x: int, y: int, w: int, h: int) -> np.ndarray:
 
 
 def test_render_uses_corrections(client, db, operator, redaktor, no_enqueue):
-    """Wyłączona maska nie zasłania obrazu, a ręczna zasłania (render po zatwierdzeniu)."""
+    """Wyłączona maska nie zasłania obrazu, a ręczna zasłania (render po zatwierdzeniu).
+
+    Tylko kategoria Twarze: test dotyczy obrazu, a mowa osoby postronnej wymagałaby modelu
+    zmiany głosu (M5), którego nie ma w środowisku testów."""
     job = reviewable(db, operator)
+    job.categories = ["twarze"]
+    db.commit()
     track_id, _ = ids(db, job)
     assert log_in(client, "redaktor").status_code == 200
     base = f"/api/jobs/{job.id}"
