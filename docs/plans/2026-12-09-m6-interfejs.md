@@ -748,10 +748,24 @@ M5 powstaje równolegle na osobnej gałęzi. Punkty styku i kolejność przy sca
   - żaden ekran nie zawiera angielskich słów z listy kontrolnej.
 - Po weryfikacji stos `velum-e2e`, jego wolumeny, obrazy `:e2e` i dane testowe (`e2e/.auth`, `e2e/.media`) usunięte.
 
+### Integracja z M5 (2026-12-13)
+
+Gałąź M6 powstała przed scaleniem M5. Po scaleniu `main` z M5 (gałąź `feat/m6-interfejs-pelny`):
+
+- **Migracja przeglądu ma numer `0007`** (`down_revision = "0006"`), bo `0006_speech_language_subtitles` z M5 jest już na `main`. Test migracji przeglądu cofa do `0006`.
+- **Zapisy decyzji M6 mają numery 0004 i 0005** (`0004-podglad-przegladu.md`, `0005-sledzenie-recznej-maski.md`), bo 0001–0003 zajęło M5; dopisane do spisu w `docs/decyzje/README.md`, nagłówki „Konsekwencje” zmienione na „Skutki” zgodnie z formatem.
+- **Konflikty:** `Word` ma oba nowe pola (`edited` z M6 i `probability` z M5), `SpeechSegment` w bazie ma język z M5 i odczyt słów przez `segment_words` z M6, modele pobierają tracker VitTrack w `fetch_vision` obok modeli mowy.
+- **Dźwięk w podglądzie wyniku** (pkt 3 sekcji „Integracja z M5”): `SpeechAudioRedactor` w `velum_engine.preview` używa `plan_edit`, `decode_audio` i `apply` z M5, z tymi samymi ustawieniami i konwerterem głosu co render. Bez kategorii Głos albo bez zmian dźwięk zostaje bez zmian, a model zmiany głosu ładuje się tylko przy osobach postronnych. `preview.audio_processed` ma wartość `true`, więc informacja o braku zmian dźwięku znika.
+- **Próbka głosu w profilu reportera** (pkt 4): opcjonalne pole przy zakładaniu profilu (pole `voice`) i okno „Dodaj / Zmień próbkę głosu” w tabeli (`PUT /api/reporters/{id}/voice`). Format i rozmiar (WAV, MP3, M4A, do 20 MB) sprawdza przeglądarka, długość i ilość mowy serwer; błąd próbki pojawia się przy jej polu.
+- **Napisy i transkrypcja** (WF-22): `ResultOut.has_subtitles`, a na liście zadań odnośniki „Napisy SRT” i „Transkrypcja TXT” przy wyniku z mową.
+- **Język segmentu** (WF-18): `SegmentOut.language`, pokazywany przy nazwie mówcy w transkrypcji.
+- **Dziennik audytu:** polskie nazwy działań `result.subtitles_downloaded` i `reporter.voice_set`.
+- **Poprawka po scaleniu:** `PUT /api/reporters/{id}/voice` z M5 zwracał `ReporterOut` bez pól `photo_count` i `created_at`, które M6 dodał jako wymagane (błąd 500); teraz zwraca pełny profil.
+
 ## Do rozważenia później
 
 1. **Audyt axe w wydanym Firefoksie.** Awaria procesu strony dotyczy Firefoksa Nightly z Playwright. Warto sprawdzić widok przeglądu w wydanym Firefoksie (np. rozszerzeniem axe DevTools) i zgłosić błąd do Mozilli z minimalnym przykładem.
-2. **Dźwięk w podglądzie wyniku.** Po scaleniu M5 trzeba podłączyć jego `AudioRedactor` (sekcja „Integracja z M5”), usunąć informację o braku zmian dźwięku i dodać do `keyboard-flow` sprawdzenie wyciętego słowa na materiale z mową (obecny materiał testowy nie ma mowy, więc ten krok jest pomijany).
+2. **Wycięte słowo w teście e2e.** Dźwięk podglądu wyniku ma już zmiany z M5; do `keyboard-flow` warto dodać sprawdzenie wyciętego słowa na materiale z mową (obecny materiał testowy nie ma mowy, więc ten krok jest pomijany). Przy kNN-VC na CPU odświeżenie podglądu z mową osób postronnych może trwać minuty; jeśli przeszkodzi to w przeglądzie, podgląd może używać lżejszej metody McAdamsa kosztem różnicy między podglądem a wynikiem.
 3. **Testy e2e w CI.** Wymagają stosu z modelami i ok. 6 min. Można je uruchamiać nocą albo przed scaleniem na maszynie z GPU.
 4. **Rozmiar paczki interfejsu.** Vite ostrzega o fragmencie powyżej 500 kB. Widoki administratora i przeglądu można ładować dopiero przy wejściu (`React.lazy`).
 5. **Śledzenie ręcznej maski do tyłu.** Teraz redaktor rysuje maskę w pierwszej klatce z obiektem. Jeśli w praktyce będzie to uciążliwe, ten sam mechanizm co przy wydłużaniu zakresu może śledzić nową maskę także do tyłu.

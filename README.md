@@ -140,13 +140,13 @@ Interfejs działa pod https://localhost (Chrome, Edge, Firefox; ekran od 1366 px
 
 - **Pierwsze logowanie:** login i hasło tymczasowe (od administratora albo z `app.cli create-admin`), potem zmiana hasła (12–128 znaków) i konfiguracja 2FA: kod QR albo klucz do przepisania w aplikacji uwierzytelniającej. Kolejne logowania: hasło i kod jednorazowy.
 - **Operator:** „Nowe zadanie” (pliki MP4, MOV, MP3 wysyłane porcjami z możliwością wznowienia, kategorie, reporterzy, retencja) i lista zadań z postępem. O końcu przetwarzania informuje komunikat na każdej stronie.
-- **Redaktor:** „Przejrzyj” na liście zadań otwiera widok przeglądu: odtwarzacz z przełącznikiem „Oryginał / Wynik” (klawisze `O` / `W`, spacja, strzałki o klatkę, z `Shift` o sekundę), oś czasu masek, lista obiektów z przełącznikami masek i zakresem czasu, ręczna maska, transkrypcja ze słowami do wycięcia albo przywrócenia oraz „Odrzuć” i „Zatwierdź i eksportuj”. Wynik pobiera się z listy zadań.
-- **Administrator:** konta (hasło tymczasowe pokazywane raz), retencja, profile reporterów, dziennik audytu.
+- **Redaktor:** „Przejrzyj” na liście zadań otwiera widok przeglądu: odtwarzacz z przełącznikiem „Oryginał / Wynik” (klawisze `O` / `W`, spacja, strzałki o klatkę, z `Shift` o sekundę), oś czasu masek, lista obiektów z przełącznikami masek i zakresem czasu, ręczna maska, transkrypcja ze słowami do wycięcia albo przywrócenia oraz „Odrzuć” i „Zatwierdź i eksportuj”. Przy mówcy w transkrypcji widać rozpoznany język segmentu. Wynik pobiera się z listy zadań, a przy zadaniach z mową także napisy SRT i transkrypcję TXT.
+- **Administrator:** konta (hasło tymczasowe pokazywane raz), retencja, profile reporterów (zdjęcia i opcjonalna próbka głosu, którą można też dodać albo wymienić później), dziennik audytu.
 - **IOD:** tylko dziennik audytu.
 
 ### Podglądy przeglądu
 
-Analiza tworzy podgląd oryginału, a każda seria korekt redaktora (po 3 s bez kolejnych zmian) odświeża podgląd wyniku. Podglądy mają najwyżej 1280 px dłuższego boku (H.264 i AAC), leżą w sejfie zaszyfrowane jak oryginał, podlegają tej samej retencji i nie trafiają do pamięci podręcznej przeglądarki. Dopóki podgląd wyniku się odświeża, odtwarzacz dorysowuje maski na oryginale. Uzasadnienie: `docs/decyzje/0004-podglad-przegladu.md`.
+Analiza tworzy podgląd oryginału, a każda seria korekt redaktora (po 3 s bez kolejnych zmian) odświeża podgląd wyniku. Podglądy mają najwyżej 1280 px dłuższego boku (H.264 i AAC), leżą w sejfie zaszyfrowane jak oryginał, podlegają tej samej retencji i nie trafiają do pamięci podręcznej przeglądarki. Dopóki podgląd wyniku się odświeża, odtwarzacz dorysowuje maski na oryginale. Dźwięk podglądu wyniku powstaje tak jak w renderze: bip albo cisza na wyciętych słowach i zmiana głosu osób postronnych tą samą metodą (`VELUM_VOICE_METHOD`), więc przy kNN-VC na CPU odświeżenie podglądu z mową osób postronnych trwa dłużej. Uzasadnienie: `docs/decyzje/0004-podglad-przegladu.md`.
 
 Ręczną maskę worker śledzi od wskazanej klatki do przodu (VitTrack, `docs/decyzje/0005-sledzenie-recznej-maski.md`). Zadania nie da się zatwierdzić, dopóki śledzenie trwa.
 
