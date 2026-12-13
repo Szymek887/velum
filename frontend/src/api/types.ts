@@ -29,6 +29,8 @@ export type AudioRedaction = 'bip' | 'cisza'
 export interface ResultFile {
   filename: string
   size_bytes: number
+  /** Napisy SRT i transkrypcja TXT wyniku (WF-22, M5); brak, gdy zadanie nie obejmowało mowy. */
+  has_subtitles: boolean
 }
 
 export interface Job {
@@ -181,6 +183,8 @@ export interface Segment {
   is_reporter: boolean
   start_ms: number
   end_ms: number
+  /** Język segmentu rozpoznany w analizie (WF-18); `null` dla analiz sprzed M5. */
+  language: 'pl' | 'en' | null
   words: Word[]
 }
 

@@ -32,7 +32,10 @@ describe('ReviewPage: player and timeline', () => {
     expect(within(timeline).getByRole('slider', { name: 'Pozycja odtwarzania' })).toHaveAttribute('aria-valuetext', '00:00:00:00')
 
     expect(screen.getByRole('heading', { name: 'Wykryte obiekty (4)' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Transkrypcja' })).toBeInTheDocument()
+    const transcript = screen.getByRole('region', { name: 'Transkrypcja' })
+    // Język segmentu z analizy mowy (WF-18) przy nazwie mówcy.
+    expect(within(transcript).getByText('Reporter')).toHaveTextContent('Reporter · polski')
+    expect(within(transcript).getByText('Rozmówca 1')).toHaveTextContent('Rozmówca 1 · angielski')
     await expectNoAxeViolations(container)
   })
 
@@ -73,6 +76,21 @@ describe('ReviewPage: player and timeline', () => {
 
     expect(await screen.findByText('Podgląd wyniku jest odświeżany. Maski są dorysowane na oryginale.')).toBeInTheDocument()
     expect(video()).toHaveAttribute('src', `/api/jobs/${JOB_ID}/preview/original`)
+  })
+
+  it('does not warn about audio when the preview has the render audio changes', async () => {
+    reviewApi()
+    renderReview()
+    await screen.findByRole('group', { name: 'Odtwarzacz' })
+    // M5: podgląd wyniku ma zmiany dźwięku z renderu, więc informacji nie ma.
+    expect(screen.queryByText('Podgląd wyniku nie zawiera jeszcze zmian dźwięku.')).not.toBeInTheDocument()
+  })
+
+  it('warns when the result preview audio is not processed', async () => {
+    reviewApi(makeReview({ preview: { original: true, result_version: 0, version: 0, audio_processed: false, error: null } }))
+    renderReview()
+
+    expect(await screen.findByText('Podgląd wyniku nie zawiera jeszcze zmian dźwięku.')).toBeInTheDocument()
   })
 
   it('tells that the preview is still being prepared', async () => {

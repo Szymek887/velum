@@ -31,3 +31,6 @@ export function trackFlags(track: Track): string[] {
   if (track.tracking === 'blad') flags.push('błąd śledzenia')
   return flags
 }
+
+/** Język segmentu mowy (WF-18) przy nazwie mówcy. */
+export const LANGUAGE_LABEL: Record<'pl' | 'en', string> = { pl: 'polski', en: 'angielski' }

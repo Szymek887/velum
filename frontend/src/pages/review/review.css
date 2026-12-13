@@ -404,6 +404,12 @@
   font-weight: 600;
 }
 
+/* Język segmentu (WF-18): tekst, nie sam kolor. */
+.segment-language {
+  margin-left: var(--s-1);
+  font-weight: 400;
+}
+
 .words {
   margin: 0;
   line-height: 1.9;

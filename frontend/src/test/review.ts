@@ -32,6 +32,7 @@ export function makeReview(patch: Partial<Review> = {}): Review {
         is_reporter: true,
         start_ms: 0,
         end_ms: 4000,
+        language: 'pl',
         words: [
           { index: 0, text: 'Dzień', start_ms: 100, end_ms: 400, is_pii: false, pii_type: null, redacted: false, edited: false },
           { index: 1, text: 'dobry', start_ms: 400, end_ms: 700, is_pii: false, pii_type: null, redacted: false, edited: false },
@@ -43,6 +44,7 @@ export function makeReview(patch: Partial<Review> = {}): Review {
         is_reporter: false,
         start_ms: 4000,
         end_ms: 9000,
+        language: 'en',
         words: [
           { index: 0, text: 'nazywam', start_ms: 4100, end_ms: 4500, is_pii: false, pii_type: null, redacted: false, edited: false },
           { index: 1, text: 'się', start_ms: 4500, end_ms: 4700, is_pii: false, pii_type: null, redacted: false, edited: false },
@@ -51,7 +53,7 @@ export function makeReview(patch: Partial<Review> = {}): Review {
         ],
       },
     ],
-    preview: { original: true, result_version: 0, version: 0, audio_processed: false, error: null },
+    preview: { original: true, result_version: 0, version: 0, audio_processed: true, error: null },
     can_edit: true,
     corrections: 0,
     ...patch,

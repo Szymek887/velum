@@ -92,6 +92,24 @@ export function JobRow({ job, role, batch, onDeleteResult }: JobRowProps) {
               >
                 Pobierz wynik
               </a>
+              {job.result.has_subtitles && (
+                <>
+                  <a
+                    className="btn btn-secondary"
+                    href={`/api/jobs/${job.id}/result/subtitles?format=srt`}
+                    aria-label={`Pobierz napisy SRT ${job.source}`}
+                  >
+                    Napisy SRT
+                  </a>
+                  <a
+                    className="btn btn-secondary"
+                    href={`/api/jobs/${job.id}/result/subtitles?format=txt`}
+                    aria-label={`Pobierz transkrypcję TXT ${job.source}`}
+                  >
+                    Transkrypcja TXT
+                  </a>
+                </>
+              )}
               <Button variant="quiet" onClick={() => onDeleteResult(job)} aria-label={`Usuń wynik ${job.source}`}>
                 Usuń wynik
               </Button>

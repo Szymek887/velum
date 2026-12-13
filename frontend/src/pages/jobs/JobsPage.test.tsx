@@ -44,7 +44,7 @@ describe('JobsPage', () => {
           status: 'gotowe',
           source: 'rozmowa.mp3',
           expires_at: '2026-12-12T13:05:00Z',
-          result: { filename: 'rozmowa_anon.mp3', size_bytes: 1_500_000 },
+          result: { filename: 'rozmowa_anon.mp3', size_bytes: 1_500_000, has_subtitles: true },
         }),
       ],
     ])
@@ -67,6 +67,14 @@ describe('JobsPage', () => {
       '/zadania/b/przeglad',
     )
     expect(screen.getByRole('link', { name: 'Pobierz wynik rozmowa.mp3' })).toHaveAttribute('href', '/api/jobs/c/result')
+    expect(screen.getByRole('link', { name: 'Pobierz napisy SRT rozmowa.mp3' })).toHaveAttribute(
+      'href',
+      '/api/jobs/c/result/subtitles?format=srt',
+    )
+    expect(screen.getByRole('link', { name: 'Pobierz transkrypcję TXT rozmowa.mp3' })).toHaveAttribute(
+      'href',
+      '/api/jobs/c/result/subtitles?format=txt',
+    )
     expect(screen.getByText('12 grudnia 2026, 14:05')).toBeInTheDocument()
     await expectNoAxeViolations(container)
   })
@@ -106,7 +114,7 @@ describe('JobsPage', () => {
   })
 
   it('deletes a result after confirmation', async () => {
-    jobsApi([[makeJob({ id: 'c', status: 'gotowe', result: { filename: 'w.mp4', size_bytes: 10 } })], [makeJob({ id: 'c', status: 'gotowe' })]])
+    jobsApi([[makeJob({ id: 'c', status: 'gotowe', result: { filename: 'w.mp4', size_bytes: 10, has_subtitles: false } })], [makeJob({ id: 'c', status: 'gotowe' })]])
     let deleted = false
     server.use(
       http.delete('/api/jobs/c/result', () => {
@@ -117,6 +125,8 @@ describe('JobsPage', () => {
     const { user } = renderJobs(redaktor)
 
     await user.click(await screen.findByRole('button', { name: 'Usuń wynik wywiad_rynek_0312.mp4' }))
+    // Zadanie bez mowy: bez napisów i transkrypcji.
+    expect(screen.queryByRole('link', { name: /napisy|transkrypcję/i })).not.toBeInTheDocument()
     const dialog = await screen.findByRole('alertdialog', { name: 'Usunąć wynik?' })
     await user.click(within(dialog).getByRole('button', { name: 'Anuluj' }))
     expect(deleted).toBe(false)

@@ -1,6 +1,6 @@
 import { useId, useRef, useState, type KeyboardEvent } from 'react'
 import type { Segment, Word } from '../../api/types'
-import { speakerNames } from './labels'
+import { LANGUAGE_LABEL, speakerNames } from './labels'
 
 interface TranscriptProps {
   segments: Segment[]
@@ -60,7 +60,14 @@ export function Transcript({ segments, positionMs, editable, onToggle }: Transcr
       <div onKeyDown={editable ? onKeyDown : undefined}>
         {segments.map((segment, segmentIndex) => (
           <div key={segment.id} className="speech">
-            <p className="speaker">{names.get(segment.speaker)}</p>
+            <p className="speaker">
+              {names.get(segment.speaker)}
+              {segment.language && (
+                <span className="segment-language">
+                  {` · ${LANGUAGE_LABEL[segment.language]}`}
+                </span>
+              )}
+            </p>
             <p className="words">
               {segment.words.map((word, wordIndex) => {
                 const index = offsets[segmentIndex] + wordIndex

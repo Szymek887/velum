@@ -24,9 +24,11 @@ export const ACTION_LABEL: Record<string, string> = {
   'job.expired': 'Koniec retencji zadania',
   'vault.shredded': 'Trwałe usunięcie z sejfu',
   'result.downloaded': 'Pobranie wyniku',
+  'result.subtitles_downloaded': 'Pobranie napisów lub transkrypcji',
   'result.deleted': 'Usunięcie wyniku',
   'reporter.created': 'Utworzenie profilu reportera',
   'reporter.deleted': 'Usunięcie profilu reportera',
+  'reporter.voice_set': 'Zapisanie próbki głosu reportera',
 }
 
 /** Grupy działań: filtr po prefiksie (`job.` – wszystkie działania na zadaniach). */
