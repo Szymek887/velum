@@ -59,11 +59,19 @@ def _video_stream(container: av.container.InputContainer) -> av.video.stream.Vid
 
 
 def frame_pts(source: BinaryIO) -> list[int]:
-    """``pts`` kolejnych klatek (w kolejności wyświetlania, jak dekoder je oddaje)."""
+    """``pts`` kolejnych klatek (w kolejności wyświetlania, jak dekoder je oddaje).
+
+    Pakiety oznaczone do odrzucenia (np. początek przed listą edycji MP4 po cięciu bez
+    przekodowania) dekoder pomija, więc nie mają numeru klatki; bez ich pominięcia numery
+    przesunęłyby się względem analizy i tracker zaczynałby na innej klatce."""
     source.seek(0)
     with av.open(source) as container:
         stream = _video_stream(container)
-        values = [p.pts for p in container.demux(stream) if p.pts is not None and p.size]
+        values = [
+            p.pts
+            for p in container.demux(stream)
+            if p.pts is not None and p.size and not p.is_discard
+        ]
     source.seek(0)
     return sorted(values)
 

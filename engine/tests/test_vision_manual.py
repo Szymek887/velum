@@ -1,7 +1,9 @@
 """Śledzenie ręcznie zaznaczonego obiektu (WF-25): tracker VitTrack i zasada ostrożności."""
 
 import io
+from fractions import Fraction
 
+import av
 import numpy as np
 import pytest
 
@@ -208,3 +210,58 @@ def test_boxes_clipped_to_frame(tmp_path):
     )
 
     assert boxes[1] == Box(1, 1240, 680, 40, 40)
+
+
+class RecordingTracker:
+    """Atrapa trackera zapisująca jasność klatek, które dostaje (numer klatki w obrazie)."""
+
+    def __init__(self) -> None:
+        self.seen: list[int] = []
+
+    def init(self, image: np.ndarray, rect: tuple[int, int, int, int]) -> None:
+        self.seen.append(round(float(image.mean()) / 10))
+
+    def update(self, image: np.ndarray) -> tuple[bool, tuple[int, int, int, int]]:
+        self.seen.append(round(float(image.mean()) / 10))
+        return True, (0, 0, 8, 8)
+
+    def getTrackingScore(self) -> float:  # noqa: N802 (nazwa z OpenCV)
+        return 1.0
+
+
+def _edit_list_media(frames: int = 20, skipped: int = 4) -> io.BytesIO:
+    """MP4 z listą edycji: pierwsze ``skipped`` pakietów ma ujemny ``pts`` i dekoder je pomija
+    (jak po cięciu bez przekodowania). Klatka analizy ``k`` ma jasność ``(k + skipped) * 10``."""
+    buf = io.BytesIO()
+    with av.open(buf, "w", format="mp4") as out:
+        stream = out.add_stream("libx264", rate=25)
+        stream.width, stream.height, stream.pix_fmt = 64, 48, "yuv420p"
+        stream.codec_context.gop_size = 5
+        for i in range(frames):
+            frame = av.VideoFrame.from_ndarray(np.full((48, 64, 3), i * 10, np.uint8), "rgb24")
+            frame.pts, frame.time_base = i - skipped, Fraction(1, 25)
+            for packet in stream.encode(frame):
+                out.mux(packet)
+        for packet in stream.encode():
+            out.mux(packet)
+    buf.seek(0)
+    return buf
+
+
+@pytest.mark.parametrize("start", [0, 7], ids=["od-poczatku", "z-przewinieciem"])
+def test_follow_skips_discarded_packets(tmp_path, start):
+    """Numer klatki śledzenia zgadza się z numerem klatki analizy także przy liście edycji."""
+    source = _edit_list_media()
+    info = probe(source)
+    tracker = RecordingTracker()
+
+    follow(
+        source,
+        info,
+        Box(start, 10, 10, 20, 20),
+        until=start + 3,
+        settings=VisionSettings(models_dir=tmp_path),
+        tracker_factory=lambda: tracker,
+    )
+
+    assert tracker.seen == [start + 4 + i for i in range(4)]
