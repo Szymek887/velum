@@ -339,7 +339,13 @@ def _set_voice(
     reporters.set_voice(db, get_key_provider(), profile, vector)
     _audit_voice(db, request, admin, profile.id, speech_s)
     db.commit()
-    return ReporterOut(id=profile.id, name=profile.name, has_voice=True)
+    return ReporterOut(
+        id=profile.id,
+        name=profile.name,
+        has_voice=True,
+        photo_count=profile.photo_count,
+        created_at=profile.created_at,
+    )
 
 
 @router.get("")
