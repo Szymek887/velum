@@ -23,6 +23,8 @@ export interface SegmentView {
 
 export interface ReviewModel {
   fps: number
+  /** Liczba klatek; ostatnia ma numer ``frameCount - 1``. */
+  frameCount: number
   width: number
   height: number
   rotation: number
@@ -103,6 +105,7 @@ export function buildModel(analysis: Analysis): ReviewModel {
   const speakers = speakerLabels(analysis.segments)
   return {
     fps,
+    frameCount: m.frame_count ?? Math.round(m.duration_s * fps),
     width: m.width ?? 0,
     height: m.height ?? 0,
     rotation: m.rotation ?? 0,
