@@ -20,6 +20,7 @@ function setup(analysis: Analysis = ANALYSIS, job = reviewJob()) {
 }
 
 const clock = () => screen.getByTestId('czas')
+const timeline = async () => within(await screen.findByRole('region', { name: 'Oś czasu' }))
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -35,7 +36,7 @@ describe('przegląd: odtwarzacz i oś czasu', () => {
       'Twarz #1, 0:00,0–0:04,0',
       'Twarz #2, 0:04,8–0:08,0, do sprawdzenia',
     ])
-    expect(screen.getByRole('button', { name: /^Tekst #1.*maska wyłączona/ })).toBeInTheDocument()
+    expect((await timeline()).getByRole('button', { name: /^Tekst #1.*maska wyłączona/ })).toBeInTheDocument()
     const speech = screen.getByRole('list', { name: 'Wypowiedzi' })
     expect(within(speech).getAllByRole('button').map((b) => b.textContent)).toEqual([
       'Reporter',
@@ -49,12 +50,13 @@ describe('przegląd: odtwarzacz i oś czasu', () => {
   it('seeks the player when a timeline element is clicked', async () => {
     const user = userEvent.setup()
     setup()
-    await user.click(await screen.findByRole('button', { name: /^Twarz #2/ }))
+    const axis = await timeline()
+    await user.click(axis.getByRole('button', { name: /^Twarz #2/ }))
     expect(clock()).toHaveTextContent('0:04,8 / 0:10,0')
-    expect(screen.getByRole('button', { name: /^Twarz #2/ })).toHaveAttribute('aria-pressed', 'true')
+    expect(axis.getByRole('button', { name: /^Twarz #2/ })).toHaveAttribute('aria-pressed', 'true')
     expect(document.querySelector('video')?.currentTime).toBeCloseTo(4.8)
 
-    await user.click(screen.getByRole('button', { name: /^Osoba 1, 0:06,5/ }))
+    await user.click(axis.getByRole('button', { name: /^Osoba 1, 0:06,5/ }))
     expect(clock()).toHaveTextContent('0:06,5')
   })
 
@@ -76,7 +78,7 @@ describe('przegląd: odtwarzacz i oś czasu', () => {
   it('mutes cut audio only in the preview', async () => {
     const user = userEvent.setup()
     setup()
-    await user.click(await screen.findByRole('button', { name: /^Osoba 1, 0:06,5/ }))
+    await user.click((await timeline()).getByRole('button', { name: /^Osoba 1, 0:06,5/ }))
     const video = document.querySelector('video')!
     expect(video.muted).toBe(false)
     await user.keyboard('m')
