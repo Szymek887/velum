@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatBytes, formatDateTime, formatDuration, formatEta, formatTimecode } from './format'
+import { formatBytes, formatDateTime, formatDuration, formatEta, formatTimecode, plural } from './format'
 
 describe('format', () => {
   it('formats durations as m:ss or h:mm:ss', () => {
@@ -29,5 +29,18 @@ describe('format', () => {
   it('shows dates in Europe/Warsaw', () => {
     expect(formatDateTime('2026-12-13T11:05:00Z')).toBe('13.12.2026, 12:05')
     expect(formatDateTime('2026-07-01T22:30:00Z')).toBe('2.07.2026, 00:30')
+  })
+
+  it('declines Polish numerals', () => {
+    const files = (n: number) => `${n} ${plural(n, 'plik', 'pliki', 'plików')}`
+    expect([1, 2, 4, 5, 12, 22, 25].map(files)).toEqual([
+      '1 plik',
+      '2 pliki',
+      '4 pliki',
+      '5 plików',
+      '12 plików',
+      '22 pliki',
+      '25 plików',
+    ])
   })
 })
