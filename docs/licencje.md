@@ -82,6 +82,22 @@ Biblioteki ciągnięte pośrednio przez pakiety mowy. Nowych licencji GPL i AGPL
 | `psycopg` | LGPL-3.0 | używany jako biblioteka, bez zmian |
 | `tzdata` | Apache-2.0 | |
 
+## Biblioteki frontendu (`frontend`)
+
+Paczki trafiające do aplikacji w przeglądarce (`dependencies` w `frontend/package.json`):
+
+| Paczka | Licencja | Uwagi |
+|---|---|---|
+| `react`, `react-dom`, `react-router` | MIT | |
+| `@tanstack/react-query` | MIT | |
+| `@radix-ui/react-dialog`, `@radix-ui/react-alert-dialog`, `@radix-ui/react-tabs` | MIT | okna dialogowe i karty dostępne z klawiatury |
+| `lucide-react` | ISC | ikony |
+| `qrcode` | MIT | kod QR konfiguracji 2FA generowany lokalnie w przeglądarce, bez usług zewnętrznych |
+
+Zależności przechodnie tych paczek (54, stan z M6) mają licencje MIT (46) albo ISC (8, m.in. `yargs-parser` i `cliui` z części wiersza poleceń `qrcode`, która nie trafia do zbudowanej aplikacji). Narzędzia deweloperskie (Vite, Vitest, Testing Library, axe-core, Playwright, oxlint, TypeScript) nie są dystrybuowane z aplikacją.
+
+Sprawdzenie: `cd frontend && npm ls --omit=dev --all`, a licencja każdej paczki jest w polu `license` jej `package.json`.
+
 ## Usługi w kontenerach
 
 | Obraz | Licencja |
