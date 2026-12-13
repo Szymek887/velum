@@ -64,6 +64,7 @@ export const jobs = {
   approve: (id: string) => apiFetch<Job>(`/api/jobs/${id}/approve`, { method: 'POST' }),
   reject: (id: string) => apiFetch<Job>(`/api/jobs/${id}/reject`, { method: 'POST' }),
   resultUrl: (id: string) => `/api/jobs/${id}/result`,
+  subtitlesUrl: (id: string, format: 'srt' | 'txt') => `/api/jobs/${id}/result/subtitles?format=${format}`,
   deleteResult: (id: string) => apiFetch<void>(`/api/jobs/${id}/result`, { method: 'DELETE' }),
 }
 
@@ -106,8 +107,10 @@ export const uploads = {
 
 export const reporters = {
   list: () => apiFetch<Reporter[]>('/api/reporters'),
-  create: (name: string, photos: string[]) =>
-    apiFetch<Reporter>('/api/reporters', { method: 'POST', json: { name, photos } }),
+  create: (name: string, photos: string[], voice?: string) =>
+    apiFetch<Reporter>('/api/reporters', { method: 'POST', json: { name, photos, ...(voice ? { voice } : {}) } }),
+  setVoice: (id: number, voice: string) =>
+    apiFetch<Reporter>(`/api/reporters/${id}/voice`, { method: 'PUT', json: { voice } }),
   remove: (id: number) => apiFetch<void>(`/api/reporters/${id}`, { method: 'DELETE' }),
 }
 

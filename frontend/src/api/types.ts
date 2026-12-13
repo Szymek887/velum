@@ -30,6 +30,8 @@ export interface Me {
 export interface ResultInfo {
   filename: string
   size_bytes: number
+  /** Napisy SRT i transkrypcja TXT (gdy wynik ma odczytaną mowę). */
+  has_subtitles?: boolean
 }
 
 export interface Job {

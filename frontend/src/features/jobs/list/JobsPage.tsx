@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Download, Eye, FileAudio, Film, Plus, Trash2 } from 'lucide-react'
+import { Download, Eye, FileAudio, FileText, Film, Plus, Trash2 } from 'lucide-react'
 import { Fragment, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { ApiError } from '../../../api/client'
@@ -93,6 +93,20 @@ function JobRow({ job, onDelete }: { job: Job; onDelete: (job: Job) => void }) {
                 <span className="visually-hidden">: {job.result.filename}</span>
                 <span className={styles.size}>({formatBytes(job.result.size_bytes)})</span>
               </a>
+              {job.result.has_subtitles ? (
+                <>
+                  <a href={jobs.subtitlesUrl(job.id, 'srt')} download className={styles.link}>
+                    <FileText size={16} aria-hidden="true" />
+                    Napisy SRT
+                    <span className="visually-hidden">: {job.source}</span>
+                  </a>
+                  <a href={jobs.subtitlesUrl(job.id, 'txt')} download className={styles.link}>
+                    <FileText size={16} aria-hidden="true" />
+                    Transkrypcja
+                    <span className="visually-hidden">: {job.source}</span>
+                  </a>
+                </>
+              ) : null}
               <Button
                 size="sm"
                 variant="ghost"

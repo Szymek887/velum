@@ -75,7 +75,7 @@ describe('lista zadań', () => {
           items: [
             job({ id: 'a', batch_id: 'b1', status: 'analiza', progress: 0.64, eta_s: 170 }),
             job({ id: 'b', batch_id: 'b1', source: 'konferencja.mov', status: 'do_przegladu' }),
-            job({ id: 'c', source: 'sonda.mp3', container: 'mp3', result: { filename: 'sonda_anon_20261213.mp3', size_bytes: 2048 } }),
+            job({ id: 'c', source: 'sonda.mp3', container: 'mp3', result: { filename: 'sonda_anon_20261213.mp3', size_bytes: 2048, has_subtitles: true } }),
           ],
         },
       },
@@ -88,6 +88,15 @@ describe('lista zadań', () => {
     expect(screen.getByRole('link', { name: 'Przejrzyj: konferencja.mov' })).toHaveAttribute('href', '/zadania/b/przeglad')
     expect(screen.getByRole('link', { name: /Pobierz: sonda_anon_20261213\.mp3/ })).toHaveAttribute('href', '/api/jobs/c/result')
     expect(screen.queryAllByRole('button', { name: /Usuń wynik/ })).toHaveLength(1)
+    expect(screen.getByRole('link', { name: 'Napisy SRT: sonda.mp3' })).toHaveAttribute(
+      'href',
+      '/api/jobs/c/result/subtitles?format=srt',
+    )
+    expect(screen.getByRole('link', { name: 'Transkrypcja: sonda.mp3' })).toHaveAttribute(
+      'href',
+      '/api/jobs/c/result/subtitles?format=txt',
+    )
+    expect(screen.getAllByRole('link', { name: /^Napisy SRT/ })).toHaveLength(1)
     await expectNoAxeViolations(container)
   })
 

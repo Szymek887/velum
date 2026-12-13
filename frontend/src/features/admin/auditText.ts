@@ -31,6 +31,8 @@ const KEY: Record<string, string> = {
   stage: 'etap',
   source: 'źródło',
   status_code: 'kod odpowiedzi',
+  format: 'format',
+  speech_s: 'mowa (s)',
 }
 
 /** Identyfikator UUID skrócony do 8 znaków; pełny jest w atrybucie ``title`` komórki tabeli. */
