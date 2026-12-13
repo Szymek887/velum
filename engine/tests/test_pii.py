@@ -196,6 +196,64 @@ def test_entity_mapping_is_fast_on_long_transcripts():
     assert time.perf_counter() - started < 0.5
 
 
+def test_words_absorbed_by_spoken_number_do_not_shorten_the_window():
+    # Puste słowa (liczba zapisana słowami) nie liczą się do limitu słów numeru.
+    words = ["44", "", "0", "5", "14", "", "0", "1", "35", "", "9"]
+
+    assert _types(words) == [(0, 11, PiiType.PESEL)]
+    assert pii_words(words, PL) == set(range(11))
+
+
+def test_spoken_birth_date_with_filler_word():
+    assert _types(["urodziłem", "się", "1", "lutego", "1980"]) == [(0, 5, PiiType.DATA_URODZENIA)]
+    assert _types(["urodziła", "się", "01.02.1980"]) == [(0, 3, PiiType.DATA_URODZENIA)]
+
+
+def test_number_dictated_digit_by_digit_is_joined():
+    phone = list("604123456")
+    pesel = list("44051401359")
+
+    assert _types(["numer"] + phone) == [(1, 10, PiiType.TELEFON)]
+    assert _types(["pesel"] + pesel) == [(1, 12, PiiType.PESEL)]
+
+
+def test_account_number_in_digits_and_in_pairs():
+    nrb = "61109010140000071219812874"
+
+    assert _types(["konto"] + list(nrb)) == [(1, 27, PiiType.KONTO)]
+    assert _types(["konto"] + [nrb[i : i + 2] for i in range(0, 26, 2)]) == [(1, 14, PiiType.KONTO)]
+
+
+def test_word_before_dictated_digits_is_not_a_passport_prefix():
+    words = ["is"] + list("604123456")
+
+    assert _types(words) == [(1, 10, PiiType.TELEFON)]
+    assert pii_words(words, Language.EN) == set(range(1, 10))
+
+
+def test_birth_date_with_two_word_day_and_absorbed_words():
+    words = ["urodziłem", "się", "21", "", "marca", "1991", "", "", "", "roku"]
+
+    assert _types(words) == [(0, 9, PiiType.DATA_URODZENIA)]
+
+
+def test_clear_cache_empties_memory():
+    from velum_engine import pii
+
+    find_pii(["PESEL", "44051401359"], PL)
+    assert pii._candidates.cache_info().currsize > 0
+
+    pii.clear_cache()
+
+    assert pii._candidates.cache_info().currsize == 0
+
+
+@pytest.mark.parametrize("street", ["Ulicę", "ulicy", "ulicą", "Ulice"])
+def test_street_word_in_inflected_forms(street):
+    # Whisper zapisuje fleksyjnie: „Ulicę Mickiewicza 15”.
+    assert _types([street, "Mickiewicza", "15."]) == [(0, 3, PiiType.ADRES)]
+
+
 def test_person_name_in_capitals():
     # Listy kandydatów i plakaty: imię i nazwisko wersalikami.
     assert _types(["ALLAN", "UNT"], Language.EN) == [(0, 2, PiiType.IMIE_NAZWISKO)]

@@ -1,4 +1,4 @@
-"""Zadania: tworzenie z wgranych plików, lista, szczegóły, przegląd i pobieranie wyniku.
+"""Zadania: tworzenie z wgranych plików, lista, szczegóły, przegląd, pobieranie wyniku i napisów.
 
 Każdy plik partii jest osobnym zadaniem; plik niepoprawny dostaje własny błąd i nie
 wstrzymuje pozostałych (WF-06, rozdz. 7.2). Parametry materiału pochodzą z walidacji pliku,
@@ -10,7 +10,8 @@ import shutil
 import uuid
 from collections.abc import Callable
 from datetime import datetime
-from typing import Annotated, Any
+from pathlib import PurePath
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import FileResponse
@@ -50,6 +51,9 @@ UNKNOWN_REPORTER = "Nieznany profil reportera"
 REPORTER_WITHOUT_VOICE = "Profil reportera bez próbki głosu"
 NOT_FOUND = "Nie znaleziono zadania"
 RESULT_NOT_READY = "Wynik nie jest gotowy"
+NO_SUBTITLES = "Zadanie bez napisów"
+# Napisy SRT i transkrypcja TXT leżą obok siebie (różnią się rozszerzeniem).
+SUBTITLE_TYPES = {"srt": "application/x-subrip", "txt": "text/plain"}
 
 DbSession = Annotated[Session, Depends(get_db)]
 Creator = Annotated[User, Depends(require_roles(Role.OPERATOR, Role.REDAKTOR))]
@@ -444,8 +448,41 @@ def download_result(
     return FileResponse(path, filename=result.filename, media_type="application/octet-stream")
 
 
+@router.get("/{job_id}/result/subtitles")
+def download_subtitles(
+    job_id: uuid.UUID,
+    request: Request,
+    user: Viewer,
+    db: DbSession,
+    subtitles_format: Annotated[Literal["srt", "txt"], Query(alias="format")],
+) -> FileResponse:
+    """Napisy SRT albo transkrypcja TXT wyniku (WF-22): te same uprawnienia co wynik."""
+    result = _result(db, job_id, user)
+    if result.subtitles_path is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, NO_SUBTITLES)
+    path = (get_settings().data_dir / result.subtitles_path).with_suffix(f".{subtitles_format}")
+    if not path.is_file():
+        raise HTTPException(status.HTTP_404_NOT_FOUND, RESULT_NOT_READY)
+    audit.record(
+        db,
+        Action.RESULT_SUBTITLES_DOWNLOADED,
+        user_id=user.id,
+        ip=client_ip(request),
+        object_type="job",
+        object_id=job_id,
+        details={"format": subtitles_format},
+    )
+    db.commit()
+    return FileResponse(
+        path,
+        filename=PurePath(result.filename).with_suffix(f".{subtitles_format}").name,
+        media_type=f"{SUBTITLE_TYPES[subtitles_format]}; charset=utf-8",
+    )
+
+
 @router.delete("/{job_id}/result", status_code=status.HTTP_204_NO_CONTENT)
 def delete_result(job_id: uuid.UUID, request: Request, user: Viewer, db: DbSession) -> Response:
+    """Usuwa wynik razem z napisami i transkrypcją (leżą w katalogu wyników zadania)."""
     result = _result(db, job_id, user)
     db.delete(result)
     audit.record(

@@ -327,6 +327,19 @@ def test_number_wrapped_to_next_line_masked():
     assert {(x, y) for _, x, y in _text_boxes(tracks)} == {(20, 10), (0, 30), (20, 30)}
 
 
+def test_vision_finish_clears_config():
+    from velum_engine import pii
+
+    f = Factories(faces=[Detection(5, 5, 25, 30, 0.9)], text=[LINE])
+    analyzer = f.analyzer()
+    config = _config(reporters=(ReporterProfile(1, BASE[None, :]),))
+
+    _run(analyzer, _info(), config)
+
+    assert analyzer.config is None
+    assert pii._candidates.cache_info().currsize == 0
+
+
 def test_words_from_separate_signs_not_joined_into_name():
     # Dwa szyldy daleko od siebie: sklejone dawały „Mood Philly Joe's” jako nazwisko.
     left = TextLine([Detection(0, 10, 40, 30, 0.9, "Mood")])

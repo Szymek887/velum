@@ -7,12 +7,25 @@ import pytest
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from app import analysis_store, processing
+from app import analysis_store, jobs, processing
 from app.crypto.keys import KeyProvider
 from app.models import AuditLog, Job, JobStatus, ResultFile, Role
 from app.vault.service import Vault
 from tests.factories import make_job, make_user
-from velum_engine.contract import AnalysisResult, Box, TrackCategory, VideoCodec
+from velum_engine.analyzers import NullVideoAnalyzer
+from velum_engine.contract import (
+    NO_VISUAL,
+    AnalysisResult,
+    AudioCodec,
+    Box,
+    Category,
+    Container,
+    Language,
+    TrackCategory,
+    VideoCodec,
+    Word,
+)
+from velum_engine.contract import SpeechSegment as Segment
 from velum_engine.contract import Track as TrackResult
 from velum_engine.media import probe
 from velum_engine.testing import make_media
@@ -30,7 +43,9 @@ def owner(db):
     return make_user(db, login="operator", role=Role.OPERATOR)
 
 
-def _approved(db, vault, owner, *, tracks=(), attempt: int = 2, **media_args) -> Job:
+def _approved(
+    db, vault, owner, *, tracks=(), attempt: int = 2, categories=None, **media_args
+) -> Job:
     buf = io.BytesIO()
     make_media(buf, **media_args)
     buf.seek(0)
@@ -46,6 +61,7 @@ def _approved(db, vault, owner, *, tracks=(), attempt: int = 2, **media_args) ->
         video_codec=info.video_codec,
         width=info.width,
         height=info.height,
+        **({"categories": categories} if categories else {}),
     )
     vault.create(job)
     vault.write_original(job.id, buf)
@@ -243,3 +259,136 @@ def test_render_removes_leftovers_of_older_attempts(db, vault, owner, tmp_path):
     result = db.get(ResultFile, job.id)
     assert result.path == f"results/{job.id}/2/result.mp4"
     assert [p.name for p in (tmp_path / "results" / str(job.id)).iterdir()] == ["2"]
+
+
+class FakeSpeech:
+    """Atrapa analizy mowy: osoba postronna podaje PESEL (wycięty) i dziękuje."""
+
+    def analyze(self, source, info, config, progress, visual=NO_VISUAL):
+        progress(1.0)
+        text = "mój PESEL to 850 312 044 17 dziękuję".split()
+        words = [
+            Word(w, i * 200, (i + 1) * 200, is_pii=3 <= i <= 6, redacted=3 <= i <= 6)
+            for i, w in enumerate(text)
+        ]
+        return [Segment("SPEAKER_00", False, 0, 1600, words, language=Language.PL)]
+
+
+class RecordingVoice:
+    def __init__(self) -> None:
+        self.speakers: list[str] = []
+
+    def convert(self, mono16k, speaker):
+        self.speakers.append(speaker)
+        return np.zeros_like(mono16k)
+
+
+def _analyzed_and_approved(db, vault, owner, media=None, **overrides) -> Job:
+    buf = io.BytesIO()
+    make_media(buf, **{"frames": 50, **(media or {})})
+    buf.seek(0)
+    info = probe(buf)
+    job = make_job(
+        db, owner=owner, attempt=1, media=info.to_json(), **{"source": "wywiad.mp4", **overrides}
+    )
+    vault.create(job)
+    vault.write_original(job.id, buf)
+    db.commit()
+    processing.run_analysis(
+        db, vault, job.id, 1, analyzers=lambda: (NullVideoAnalyzer(), FakeSpeech())
+    )
+    db.expire_all()
+    job = db.get(Job, job.id)
+    assert job.status == JobStatus.DO_PRZEGLADU
+    jobs.approve(job)
+    job.attempt = 2
+    db.commit()
+    return job
+
+
+def test_render_job_with_voice_writes_subtitles(db, vault, owner, tmp_path):
+    job = _analyzed_and_approved(db, vault, owner)
+    voice = RecordingVoice()
+
+    processing.run_render(db, vault, job.id, 2, voice=lambda settings: voice)
+
+    db.expire_all()
+    assert db.get(Job, job.id).status == JobStatus.GOTOWE
+    result = db.get(ResultFile, job.id)
+    srt = tmp_path / result.subtitles_path
+    txt = srt.with_suffix(".txt")
+    assert (srt.name, srt.parent) == ("result.srt", (tmp_path / result.path).parent)
+    for path in (srt, txt):
+        content = path.read_text(encoding="utf-8")
+        assert "Mówca 1: mój PESEL to [usunięto] dziękuję" in content
+        assert "850" not in content and "SPEAKER" not in content
+    # Głos osoby postronnej zmieniony konwerterem z ustawień workera.
+    assert voice.speakers and set(voice.speakers) == {"SPEAKER_00"}
+
+
+@pytest.mark.parametrize("audio", ["aac", None])
+def test_voice_job_without_speech_has_no_subtitles(db, vault, owner, tmp_path, audio):
+    # Kategoria Głos, ale bez ścieżki dźwiękowej albo bez wykrytej mowy: napisów nie ma.
+    job = _approved(db, vault, owner, audio=audio)
+
+    processing.run_render(db, vault, job.id, 2)
+
+    db.expire_all()
+    assert db.get(Job, job.id).status == JobStatus.GOTOWE
+    result = db.get(ResultFile, job.id)
+    assert result.subtitles_path is None
+    assert not list((tmp_path / result.path).parent.glob("result.s*"))
+    assert not list((tmp_path / result.path).parent.glob("*.txt"))
+
+
+def test_render_without_voice_category_has_no_subtitles(db, vault, owner, tmp_path):
+    job = _approved(db, vault, owner, categories=["twarze"])
+
+    def fail(settings):
+        raise AssertionError("bez kategorii Głos konwerter nie jest potrzebny")
+
+    processing.run_render(db, vault, job.id, 2, voice=fail)
+
+    db.expire_all()
+    result = db.get(ResultFile, job.id)
+    assert result.subtitles_path is None
+    assert not list((tmp_path / result.path).parent.glob("result.s*"))
+
+
+def test_render_mp3_with_voice_keeps_audio_parameters(db, vault, owner, tmp_path):
+    # T-23 w workerze: MP3 z kategorią Głos jest kodowane ponownie tym samym kodekiem,
+    # z tą samą częstotliwością próbkowania i liczbą kanałów, a napisy są zapisane.
+    media = {"fmt": "mp3", "video": None, "audio": "libmp3lame", "audio_rate": 44_100}
+    job = _analyzed_and_approved(
+        db,
+        vault,
+        owner,
+        media=media,
+        source="audio.mp3",
+        container=Container.MP3,
+        video_codec=VideoCodec.BRAK,
+        audio_codec=AudioCodec.MP3,
+        width=None,
+        height=None,
+        categories=[Category.GLOS.value],
+    )
+    voice = RecordingVoice()
+
+    processing.run_render(db, vault, job.id, 2, voice=lambda settings: voice)
+
+    db.expire_all()
+    assert db.get(Job, job.id).status == JobStatus.GOTOWE
+    result = db.get(ResultFile, job.id)
+    assert result.filename.endswith(".mp3")
+    with open(tmp_path / result.path, "rb") as f:
+        out = probe(f)
+    # Nazwa dekodera PyAV zależy od wersji FFmpeg (mp3 lub mp3float), więc kodek sprawdza probe.
+    assert out.container == Container.MP3 and out.video_codec == VideoCodec.BRAK
+    assert out.audio_codec == AudioCodec.MP3
+    with av.open(str(tmp_path / result.path)) as container:
+        stream = container.streams.audio[0]
+        assert (stream.sample_rate, stream.channels) == (44_100, 2)
+    srt = tmp_path / result.subtitles_path
+    assert "[usunięto]" in srt.read_text(encoding="utf-8")
+    assert "[usunięto]" in srt.with_suffix(".txt").read_text(encoding="utf-8")
+    assert set(voice.speakers) == {"SPEAKER_00"}

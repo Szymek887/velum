@@ -17,22 +17,35 @@ WORKDIR /srv/velum
 COPY pyproject.toml uv.lock .python-version ./
 COPY backend/pyproject.toml backend/
 COPY engine/pyproject.toml engine/
-RUN uv sync --frozen --no-dev --package velum-backend --no-install-workspace
+# Pamięć podręczna uv tylko w czasie budowy (BuildKit), nie w warstwie obrazu.
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --frozen --no-dev --package velum-backend --no-install-workspace
 
-# Gotowe modele (twarze, tablice) wbudowane w obraz przed kodem aplikacji, więc zmiana kodu
-# nie pobiera ich ponownie. Skrypt korzysta tylko z bibliotek zainstalowanych powyżej.
-ENV VELUM_MODELS_DIR=/opt/velum/models
+# Gotowe modele (twarze, tablice, mowa) wbudowane w obraz przed kodem aplikacji, więc zmiana
+# kodu nie pobiera ich ponownie. Skrypt korzysta tylko z bibliotek zainstalowanych powyżej.
+# Pobierane są Whisper (nazwa z VELUM_WHISPER_MODEL), modele mówców sherpa-onnx, ECAPA oraz
+# kNN-VC z cechami puli głosów docelowych (torch.hub w $VELUM_MODELS_DIR/torch); żaden nie
+# wymaga konta ani tokenu. libsndfile nie jest potrzebny: kółko `soundfile` ma go w pakiecie.
+ARG VELUM_WHISPER_MODEL=large-v3-turbo
+ENV VELUM_MODELS_DIR=/opt/velum/models \
+    VELUM_WHISPER_MODEL=$VELUM_WHISPER_MODEL
 COPY engine/velum_engine/models.py /tmp/fetch_models.py
-RUN .venv/bin/python /tmp/fetch_models.py fetch "$VELUM_MODELS_DIR" \
+RUN .venv/bin/python /tmp/fetch_models.py fetch "$VELUM_MODELS_DIR" --whisper "$VELUM_WHISPER_MODEL" \
     && rm /tmp/fetch_models.py \
     && chmod -R a+rX /opt/velum
 
+# Działający system nie łączy się z internetem: Hugging Face i torch.hub czytają tylko dysk.
+ENV HF_HUB_OFFLINE=1 \
+    TORCH_HOME=/opt/velum/models/torch
+
 COPY engine engine
 COPY backend backend
-RUN uv sync --frozen --no-dev --package velum-backend
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --frozen --no-dev --package velum-backend
 
-# Katalog danych należy do użytkownika velum; pusty wolumen dziedziczy właściciela z obrazu.
-RUN useradd --system --uid 1000 --no-create-home velum \
+# Użytkownik velum ma zapisywalny HOME (pamięci podręczne bibliotek). Katalog danych należy
+# do niego; pusty wolumen dziedziczy właściciela z obrazu.
+RUN useradd --system --uid 1000 --create-home --home-dir /home/velum velum \
     && mkdir -p /data \
     && chown velum /data
 USER velum
