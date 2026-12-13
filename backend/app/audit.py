@@ -34,6 +34,12 @@ class Action(StrEnum):
     RESULT_DELETED = "result.deleted"
     REPORTER_CREATED = "reporter.created"
     REPORTER_DELETED = "reporter.deleted"
+    REVIEW_ANALYSIS_VIEWED = "review.analysis_viewed"
+    REVIEW_ORIGINAL_VIEWED = "review.original_viewed"
+    REVIEW_TRACK_UPDATED = "review.track_updated"
+    REVIEW_TRACK_ADDED = "review.track_added"
+    REVIEW_TRACK_DELETED = "review.track_deleted"
+    REVIEW_SEGMENT_UPDATED = "review.segment_updated"
 
 
 def record(
