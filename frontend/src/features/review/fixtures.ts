@@ -1,6 +1,6 @@
 /** Przykładowa analiza do testów widoku przeglądu (10 s, 25 kl./s, 1280×720). */
 
-import type { Analysis, FrameBox } from '../../api/types'
+import type { Analysis, FrameBox, Job } from '../../api/types'
 
 function frames(from: number, to: number, box: [number, number, number, number], step = 1): FrameBox[] {
   const out: FrameBox[] = []
@@ -106,4 +106,36 @@ export const ANALYSIS: Analysis = {
       words: [],
     },
   ],
+}
+
+export function reviewJob(overrides: Partial<Job> = {}): Job {
+  return {
+    id: 'j1',
+    batch_id: null,
+    type: 'plik',
+    source: 'wywiad_rynek.mp4',
+    status: 'do_przegladu',
+    container: 'mp4',
+    video_codec: 'h264',
+    audio_codec: 'aac',
+    width: 1280,
+    height: 720,
+    duration_s: 10,
+    categories: ['twarze', 'tekst', 'glos'],
+    text_strict_mode: false,
+    language: 'pl',
+    reporter_ids: [1],
+    mask_style: 'wypelnienie',
+    audio_redaction: 'bip',
+    retention_s: 604800,
+    progress: 1,
+    eta_s: null,
+    error: null,
+    created_at: '2026-12-13T10:00:00Z',
+    analyzed_at: '2026-12-13T10:05:00Z',
+    approved_at: null,
+    expires_at: null,
+    result: null,
+    ...overrides,
+  }
 }
