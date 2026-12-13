@@ -35,7 +35,11 @@ function session(user: Me, firstStep: 'totp' | 'change_password' = 'totp') {
       logged = true
       return { body: { login: user.login, role: user.role } }
     },
-    'POST /api/auth/logout': { status: 204 },
+    'POST /api/auth/logout': () => {
+      logged = false
+      return { status: 204 }
+    },
+    'GET /api/jobs': { body: { items: [], total: 0 } },
   })
   return { api, setLogged: (value: boolean) => (logged = value) }
 }

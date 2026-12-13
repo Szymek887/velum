@@ -52,8 +52,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       await auth.logout()
     } finally {
-      queryClient.clear()
+      // Najpierw sesja w pamięci: ``clear()`` odciąłby obserwatora ``me`` od nowej wartości
+      // i ekran dalej pokazywałby zalogowanego użytkownika.
       queryClient.setQueryData(ME_KEY, null)
+      queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== ME_KEY[0] })
       setExpired(false)
     }
   }, [queryClient])
