@@ -1,0 +1,112 @@
+/*
+ * Tokeny wyglądu Velum: kierunek A „Redakcja” (decyzje G1–G8 w planie M6).
+ * Cały wygląd aplikacji wynika z tych zmiennych: zmiana koloru czy zaokrąglenia
+ * to zmiana jednej linii tutaj, bez ruszania ekranów.
+ * Kontrasty sprawdzone dla WCAG 2.1 AA: tekst ≥ 4,5:1, elementy interfejsu ≥ 3:1.
+ */
+
+:root,
+[data-theme='light'] {
+  color-scheme: light;
+
+  /* Powierzchnie */
+  --c-bg: #f6f5f1;
+  --c-surface: #ffffff;
+  --c-surface-2: #eeece5;
+  --c-border: #dedad0;
+  --c-border-strong: #8a8f9a;
+
+  /* Tekst */
+  --c-text: #1c2230;
+  --c-muted: #5a6070;
+
+  /* Akcent */
+  --c-accent: #1f3a68;
+  --c-accent-hover: #172c50;
+  --c-on-accent: #ffffff;
+  --c-accent-soft: #e4eaf4;
+  --c-focus: #1f3a68;
+
+  /* Stany */
+  --c-danger: #a3271b;
+  --c-danger-soft: #fbe9e7;
+  --c-success: #1e6b47;
+  --c-success-soft: #e2eee7;
+  --c-warning-text: #7a3e00;
+  --c-warning-soft: #fdf0dc;
+
+  /* Kategorie masek (G6): różnią się też jasnością i są zawsze podpisane */
+  --c-cat-twarz: #6b4fbb;
+  --c-cat-tablica: #0e7471;
+  --c-cat-tekst: #b45309;
+  --c-cat-recznie: #b8326b;
+  --c-cat-mowa: #475569;
+  --c-on-cat: #ffffff;
+  --c-cut: #1c2230;
+  --c-on-cut: #ffffff;
+
+  /* Odtwarzacz */
+  --c-stage: #2a2e35;
+  --c-mask-fill: #15171b;
+  --c-playhead: #c2410c;
+
+  /* Kształt i typografia */
+  --radius: 8px;
+  --radius-sm: 4px;
+  --font: system-ui, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  --fs-xs: 0.75rem;
+  --fs-sm: 0.8125rem;
+  --fs-md: 0.875rem;
+  --fs-lg: 1.0625rem;
+  --fs-xl: 1.25rem;
+  --fs-2xl: 1.625rem;
+
+  /* Odstępy (G4: zwarte listy, wygodne formularze) */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+  --row-compact: 8px;
+  --control-h: 40px;
+
+  --shadow: 0 1px 2px rgb(28 34 48 / 8%), 0 4px 16px rgb(28 34 48 / 8%);
+}
+
+/* Ciemny motyw (G2): paleta kierunku B, ta sama struktura. */
+[data-theme='dark'] {
+  color-scheme: dark;
+  --c-bg: #111316;
+  --c-surface: #1a1d22;
+  --c-surface-2: #262a31;
+  --c-border: #2e333b;
+  --c-border-strong: #6b717c;
+  --c-text: #ece9e2;
+  --c-muted: #a4a9b2;
+  --c-accent: #f2a93b;
+  --c-accent-hover: #f5bb63;
+  --c-on-accent: #1a1407;
+  --c-accent-soft: #2b2416;
+  --c-focus: #f2a93b;
+  --c-danger: #f08a7e;
+  --c-danger-soft: #3a1d1a;
+  --c-success: #6fcf97;
+  --c-success-soft: #16291f;
+  --c-warning-text: #f7c978;
+  --c-warning-soft: #3a2a12;
+  --c-cat-twarz: #b79cff;
+  --c-cat-tablica: #2dd4bf;
+  --c-cat-tekst: #fb9b4b;
+  --c-cat-recznie: #f47ab8;
+  --c-cat-mowa: #9aa6b8;
+  --c-on-cat: #111316;
+  --c-cut: #ece9e2;
+  --c-on-cut: #111316;
+  --c-stage: #22262c;
+  --c-mask-fill: #0a0b0d;
+  --c-playhead: #f2a93b;
+  --shadow: 0 1px 2px rgb(0 0 0 / 40%), 0 4px 16px rgb(0 0 0 / 40%);
+}
