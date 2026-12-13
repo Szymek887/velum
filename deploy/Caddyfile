@@ -4,7 +4,32 @@
 		protocols tls1.3
 	}
 
-	header Strict-Transport-Security "max-age=31536000"
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		# Skrypty tylko z własnej domeny, bez skryptów wbudowanych i eval. Style wbudowane są
+		# dozwolone, bo okna dialogowe (Radix, react-remove-scroll) wstawiają element <style>
+		# blokujący przewijanie strony; style nie wykonują kodu. data: to kod QR przy konfiguracji
+		# 2FA, blob: to podgląd zdjęć profilu reportera przed wysłaniem.
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self'; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+		Cross-Origin-Opener-Policy "same-origin"
+		-Server
+	}
+
+	# Odpowiedź z wynikami analizy (ramki masek) dla 30 min materiału to ok. 20 MB JSON-u;
+	# kompresja zmniejsza ją kilkukrotnie. Pliki mediów (wynik, oryginał) nie są kompresowane.
+	encode {
+		zstd
+		gzip
+		match {
+			header Content-Type application/json*
+			header Content-Type text/*
+			header Content-Type application/javascript*
+			header Content-Type image/svg+xml*
+		}
+	}
 
 	# Limit treści żądania przed backendem. Profil reportera to do 10 zdjęć po 5 MB
 	# i próbka głosu do 20 MB, wszystko w base64 (ok. 97,9 MB; backend też go pilnuje, po
@@ -24,6 +49,12 @@
 
 	handle {
 		root * /srv
+		# Pliki z /assets mają skrót treści w nazwie, więc mogą być w pamięci podręcznej na stałe;
+		# index.html zawsze jest pobierany od nowa, żeby po wdrożeniu wskazywał nowe pliki.
+		@assets path /assets/*
+		header @assets Cache-Control "public, max-age=31536000, immutable"
+		@page not path /assets/*
+		header @page Cache-Control "no-cache"
 		try_files {path} /index.html
 		file_server
 	}
