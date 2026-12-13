@@ -173,6 +173,12 @@ def test_nothing_written_in_plain_text(client, db, operator, redaktor):
 
     client.get(f"/api/jobs/{job.id}/original")
 
-    for path in Path(get_settings().data_dir).rglob("*"):
+    root = Path(get_settings().data_dir)
+    for path in root.rglob("*"):
+        parts = path.relative_to(root).parts
+        # Wyniki innych zadań (np. z testów renderu) są z założenia jawne, a syntetyczny
+        # materiał jest deterministyczny, więc mogą zawierać te same bajty.
+        if parts[0] == "results" and str(job.id) not in parts:
+            continue
         if path.is_file():
             assert marker not in path.read_bytes(), path
