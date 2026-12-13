@@ -150,6 +150,19 @@ Polecenie wypisuje hasło tymczasowe. Przy pierwszym logowaniu trzeba je zmieni�
 
 Aplikacja jest dostępna pod adresem https://localhost. Certyfikat wystawia wewnętrzne CA Caddy, więc przeglądarka pokaże ostrzeżenie, dopóki nie zaufasz temu CA. Zapytania HTTP są przekierowywane na HTTPS (tylko TLS 1.3).
 
+### Interfejs w przeglądarce
+
+Po zalogowaniu każda rola widzi swoje widoki:
+
+| Rola | Widoki |
+|---|---|
+| operator | „Zadania” (lista z postępem, pobieranie wyniku, napisów i transkrypcji), „Nowe zadanie” (wysyłka plików ze wznawianiem i konfiguracja), „Reporterzy” (podgląd), przegląd zadania w trybie tylko do odczytu |
+| redaktor | jak operator oraz przegląd: odtwarzacz z oryginałem i podglądem wyniku, oś czasu, korekty masek i transkrypcji, maska ręczna, zatwierdzenie i odrzucenie |
+| administrator | „Użytkownicy”, „Retencja”, „Dziennik audytu”, „Reporterzy” (zakładanie profili ze zdjęciami i próbką głosu) |
+| IOD | „Dziennik audytu” |
+
+Motyw jasny i ciemny przełącza przycisk w nagłówku. Skróty w przeglądzie: spacja (odtwórz/pauza), ← → (klatka), Shift + ← → (sekunda), M (oryginał/podgląd). Dostępność opisuje [docs/dostepnosc.md](docs/dostepnosc.md).
+
 Stan systemu:
 
 ```bash
@@ -175,10 +188,15 @@ uv run ruff format .          # formatowanie
 
 cd frontend
 npm ci
-npm run dev                   # serwer deweloperski
-npm test                      # testy
+npm run dev                   # serwer deweloperski: http://localhost:5173
+npm test                      # testy komponentów (Vitest, jsdom, axe)
+npm run e2e                   # testy w Chromium (Playwright): klawiatura i kontrast WCAG
 npm run lint
 ```
+
+Serwer deweloperski przekazuje `/api` do stosu z `docker compose up` (https://localhost), więc zmiany w interfejsie widać od razu, bez przebudowy obrazu `web`. Inny backend wskazuje zmienna `VELUM_BACKEND_URL` (np. `http://localhost:8000` dla lokalnego uvicorna). Backend przyjmuje żądania zmieniające stan tylko z adresu publicznego, więc serwer deweloperski podmienia nagłówek `Origin` na `VELUM_PUBLIC_ORIGIN` (domyślnie `https://localhost`). Dotyczy to wyłącznie trybu deweloperskiego. Przed pierwszym `npm run e2e` trzeba pobrać przeglądarkę: `npx playwright install chromium`.
+
+W trybie deweloperskim pod adresem http://localhost:5173/_ui jest galeria komponentów interfejsu (przyciski, pola, komunikaty, statusy, okna) bez logowania i bez backendu.
 
 ## Struktura repozytorium
 
@@ -195,5 +213,5 @@ npm run lint
 
 - Nie commitujemy bezpośrednio na `main`. Każda zmiana powstaje na gałęzi (`feat/…`, `fix/…`, `docs/…`) i trafia do `main` przez pull request.
 - Commity są małe, po jednej logicznej zmianie, w formacie [Conventional Commits](https://www.conventionalcommits.org/): `feat(backend): …`, `fix: …`, `test: …`, `docs: …`, `build: …`, `ci: …`.
-- Przed pushem: `uv run ruff check .`, `uv run ruff format --check .`, `uv run pytest` oraz `npm run lint && npm test` w `frontend/`. To samo sprawdza CI.
+- Przed pushem: `uv run ruff check .`, `uv run ruff format --check .`, `uv run pytest` oraz `npm run lint && npm test && npm run build` w `frontend/` (i `npm run e2e` przy zmianach interfejsu). To samo sprawdza CI.
 - Modele AI pochodzą z gotowych, wytrenowanych pakietów; nie trenujemy własnych modeli.
