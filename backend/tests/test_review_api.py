@@ -157,6 +157,7 @@ def test_subtitles_download_marks_redactions(
     downloaded = _audit(db, "result.subtitles_downloaded")
     assert [(e.object_id, e.user_id) for e in downloaded] == [(str(job.id), operator.id)] * 2
     assert sorted(e.details["format"] for e in downloaded) == ["srt", "txt"]
+    assert client.get(f"/api/jobs/{job.id}").json()["result"]["has_subtitles"] is True
 
 
 def test_subtitles_require_result_permission(client, db, operator, redaktor, rendered):
@@ -189,6 +190,7 @@ def test_subtitles_not_found_for_job_without_speech(
 
     assert response.status_code == 404
     assert response.json()["detail"] == "Zadanie bez napisów"
+    assert client.get(f"/api/jobs/{job.id}").json()["result"]["has_subtitles"] is False
 
 
 def test_subtitles_not_ready_before_render(client, db, operator, rendered):
