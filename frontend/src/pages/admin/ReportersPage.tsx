@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
+import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent, type Ref } from 'react'
 import { apiFetch } from '../../api/client'
 import type { Reporter } from '../../api/types'
 import { Button } from '../../components/Button'
@@ -15,6 +15,15 @@ const MIN_PHOTOS = 3
 const MAX_PHOTOS = 10
 const MAX_PHOTO_BYTES = 5 * 1024 * 1024
 const TYPES = ['image/jpeg', 'image/png']
+// Próbka głosu (M5): WAV, MP3 albo M4A do 20 MB; długość (do 10 min) i ilość mowy (co najmniej
+// 30 s) sprawdza serwer po zdekodowaniu nagrania.
+const MAX_VOICE_BYTES = 20 * 1024 * 1024
+const VOICE_EXTENSIONS = ['.wav', '.mp3', '.m4a']
+const VOICE_ACCEPT = [...VOICE_EXTENSIONS, 'audio/wav', 'audio/x-wav', 'audio/mpeg', 'audio/mp4', 'audio/x-m4a'].join(',')
+const VOICE_HINT =
+  'Opcjonalnie. Nagranie WAV, MP3 lub M4A do 20 MB i 10 minut, z co najmniej 30 s mowy samego reportera. ' +
+  'Bez próbki głos reportera w materiale zostanie zmieniony, a profilu nie można wybrać dla plików MP3. ' +
+  'Nagranie nie jest zapisywane na serwerze, tylko wzorzec głosu.'
 
 interface Photo {
   key: number
@@ -42,6 +51,17 @@ function photoErrors(photos: Photo[]): Map<number, string> {
   return errors
 }
 
+/** Błąd próbki głosu wykrywalny przed wysłaniem (format po rozszerzeniu, rozmiar). */
+function voiceError(file: File): string | null {
+  const name = file.name.toLowerCase()
+  if (!VOICE_EXTENSIONS.some((ext) => name.endsWith(ext))) return 'Próbka głosu: dozwolone są pliki WAV, MP3 i M4A.'
+  if (file.size > MAX_VOICE_BYTES) return 'Próbka głosu jest większa niż 20 MB.'
+  return null
+}
+
+/** Komunikat serwera dotyczący próbki głosu (np. „Próbka głosu musi zawierać…”). */
+const isVoiceMessage = (message: string) => /próbk/i.test(message)
+
 function countError(count: number): string | null {
   if (count < MIN_PHOTOS) return `Dodaj co najmniej ${MIN_PHOTOS} zdjęcia (wybrano ${count}).`
   if (count > MAX_PHOTOS) return `Możesz dodać najwyżej ${MAX_PHOTOS} zdjęć (wybrano ${count}).`
@@ -54,6 +74,7 @@ export function ReportersPage() {
   const toast = useToast()
   const reporters = useQuery({ queryKey: REPORTERS_KEY, queryFn: () => apiFetch<Reporter[]>('/api/reporters') })
   const [toDelete, setToDelete] = useState<Reporter | null>(null)
+  const [voiceFor, setVoiceFor] = useState<Reporter | null>(null)
 
   const remove = useMutation({
     mutationFn: (profile: Reporter) => apiFetch<void>(`/api/reporters/${profile.id}`, { method: 'DELETE' }),
@@ -110,15 +131,25 @@ export function ReportersPage() {
                 <td>{profile.has_voice ? 'Tak' : 'Nie'}</td>
                 <td>{formatDateTime(profile.created_at)}</td>
                 <td>
-                  <Button variant="quiet" aria-label={`Usuń profil ${profile.name}`} onClick={() => setToDelete(profile)}>
-                    Usuń
-                  </Button>
+                  <div className="row-actions">
+                    <Button
+                      variant="quiet"
+                      aria-label={`${profile.has_voice ? 'Zmień' : 'Dodaj'} próbkę głosu: ${profile.name}`}
+                      onClick={() => setVoiceFor(profile)}
+                    >
+                      {profile.has_voice ? 'Zmień próbkę głosu' : 'Dodaj próbkę głosu'}
+                    </Button>
+                    <Button variant="quiet" aria-label={`Usuń profil ${profile.name}`} onClick={() => setToDelete(profile)}>
+                      Usuń
+                    </Button>
+                  </div>
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
       )}
+      <VoiceDialog profile={voiceFor} onClose={() => setVoiceFor(null)} />
       <Dialog
         open={toDelete !== null}
         onOpenChange={(open) => {
@@ -150,9 +181,12 @@ function NewProfile() {
   const [photos, setPhotos] = useState<Photo[]>([])
   const [errors, setErrors] = useState<Map<number, string>>(new Map())
   const [formError, setFormError] = useState<string | null>(null)
+  const [voice, setVoice] = useState<File | null>(null)
+  const [voiceErr, setVoiceErr] = useState<string | null>(null)
   const nextKey = useRef(0)
   const inputId = useId()
   const hintId = useId()
+  const voiceInput = useRef<HTMLInputElement>(null)
   const latest = useRef<Photo[]>([])
 
   useEffect(() => {
@@ -183,11 +217,15 @@ function NewProfile() {
   const create = useMutation({
     mutationFn: async () => {
       const encoded = await Promise.all(photos.map((p) => toBase64(p.file)))
-      return apiFetch<Reporter>('/api/reporters', { method: 'POST', json: { name: name.trim(), photos: encoded } })
+      const json: { name: string; photos: string[]; voice?: string } = { name: name.trim(), photos: encoded }
+      if (voice) json.voice = await toBase64(voice)
+      return apiFetch<Reporter>('/api/reporters', { method: 'POST', json })
     },
     onSuccess: () => {
       photos.forEach((p) => URL.revokeObjectURL(p.url))
       setPhotos([])
+      setVoice(null)
+      if (voiceInput.current) voiceInput.current.value = ''
       toast({ title: `Profil ${name.trim()} zapisany`, tone: 'success' })
       setName('')
       void client.invalidateQueries({ queryKey: REPORTERS_KEY })
@@ -198,6 +236,7 @@ function NewProfile() {
       const match = /^Zdjęcie (\d+)/.exec(message)
       const index = match ? Number(match[1]) - 1 : -1
       if (index >= 0 && index < photos.length) setErrors(new Map([[index, message]]))
+      else if (voice && isVoiceMessage(message)) setVoiceErr(message)
       else setFormError(message)
     },
   })
@@ -211,7 +250,9 @@ function NewProfile() {
     const count = countError(photos.length)
     setErrors(perPhoto)
     setFormError(count)
-    if (missingName || count || perPhoto.size) return
+    const badVoice = voice ? voiceError(voice) : null
+    setVoiceErr(badVoice)
+    if (missingName || count || perPhoto.size || badVoice) return
     create.mutate()
   }
 
@@ -243,6 +284,14 @@ function NewProfile() {
             ))}
           </ul>
         )}
+        <VoiceField
+          inputRef={voiceInput}
+          error={voiceErr}
+          onChange={(file) => {
+            setVoice(file)
+            setVoiceErr(file ? voiceError(file) : null)
+          }}
+        />
         {(formError || errors.size > 0) && (
           <div className="alert" role="alert">
             <p>{formError ?? 'Popraw zaznaczone zdjęcia.'}</p>
@@ -253,5 +302,107 @@ function NewProfile() {
         </Button>
       </form>
     </section>
+  )
+}
+
+interface VoiceFieldProps {
+  onChange: (file: File | null) => void
+  error: string | null
+  inputRef?: Ref<HTMLInputElement>
+}
+
+/** Pole próbki głosu z podpowiedzią i błędem powiązanymi przez `aria-describedby`. */
+function VoiceField({ onChange, error, inputRef }: VoiceFieldProps) {
+  const id = useId()
+  const hintId = useId()
+  const errorId = useId()
+  return (
+    <div className="field">
+      <label htmlFor={id} className="field-label">
+        Próbka głosu
+      </label>
+      <p id={hintId} className="field-hint">
+        {VOICE_HINT}
+      </p>
+      <input
+        ref={inputRef}
+        id={id}
+        type="file"
+        accept={VOICE_ACCEPT}
+        aria-describedby={error ? `${hintId} ${errorId}` : hintId}
+        aria-invalid={error ? true : undefined}
+        onChange={(event) => onChange(event.target.files?.[0] ?? null)}
+        className="file-input"
+      />
+      {error && (
+        <p id={errorId} className="field-error">
+          {error}
+        </p>
+      )}
+    </div>
+  )
+}
+
+/** Dodanie albo wymiana próbki głosu istniejącego profilu (`PUT /api/reporters/{id}/voice`). */
+function VoiceDialog({ profile, onClose }: { profile: Reporter | null; onClose: () => void }) {
+  const client = useQueryClient()
+  const toast = useToast()
+  const [file, setFile] = useState<File | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  const close = () => {
+    setFile(null)
+    setError(null)
+    upload.reset()
+    onClose()
+  }
+
+  const upload = useMutation({
+    mutationFn: async ({ id, sample }: { id: number; sample: File }) =>
+      apiFetch<Reporter>(`/api/reporters/${id}/voice`, { method: 'PUT', json: { voice: await toBase64(sample) } }),
+    onSuccess: () => {
+      toast({ title: `Zapisano próbkę głosu: ${profile?.name ?? ''}`, tone: 'success' })
+      void client.invalidateQueries({ queryKey: REPORTERS_KEY })
+      close()
+    },
+    onError: (failure) => setError(messageOf(failure)),
+  })
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault()
+    if (!profile) return
+    const problem = file ? voiceError(file) : 'Wybierz plik z próbką głosu.'
+    setError(problem)
+    if (problem || !file) return
+    upload.mutate({ id: profile.id, sample: file })
+  }
+
+  return (
+    <Dialog
+      open={profile !== null}
+      onOpenChange={(open) => {
+        if (!open) close()
+      }}
+      title={profile ? `${profile.has_voice ? 'Zmień' : 'Dodaj'} próbkę głosu: ${profile.name}` : ''}
+      description={profile?.has_voice ? 'Nowa próbka zastąpi dotychczasowy wzorzec głosu.' : undefined}
+    >
+      <form onSubmit={submit} noValidate className="voice-form">
+        <VoiceField
+          error={error}
+          onChange={(chosen) => {
+            setFile(chosen)
+            setError(chosen ? voiceError(chosen) : null)
+          }}
+        />
+        <div className="dialog-footer">
+          <DialogClose asChild>
+            <Button>Anuluj</Button>
+          </DialogClose>
+          <Button variant="primary" type="submit" busy={upload.isPending}>
+            Zapisz próbkę
+          </Button>
+        </div>
+      </form>
+    </Dialog>
   )
 }

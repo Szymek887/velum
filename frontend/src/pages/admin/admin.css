@@ -207,3 +207,8 @@
   font-family: var(--font-mono);
   overflow-wrap: anywhere;
 }
+
+/* Próbka głosu w oknie profilu: pole nad przyciskami okna. */
+.voice-form .field {
+  margin-bottom: var(--s-4);
+}

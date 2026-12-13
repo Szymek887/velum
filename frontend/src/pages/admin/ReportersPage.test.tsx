@@ -134,4 +134,72 @@ describe('ReportersPage (WF-42, T-28)', () => {
     expect(screen.getAllByRole('img')).toHaveLength(3)
     expect(revoke).toHaveBeenCalledWith('blob:b.gif')
   })
+
+  it('sends an optional voice sample with the profile (M5)', async () => {
+    const { sent } = reportersApi()
+    const { user, container } = renderWithProviders(<ReportersPage />, { me: admin })
+    await screen.findByRole('row', { name: /^Anna Reporterka/ })
+
+    await user.type(screen.getByRole('textbox', { name: 'Imię i nazwisko' }), 'Ola Nowa')
+    await user.upload(screen.getByLabelText('Zdjęcia twarzy'), [photo('a.jpg', 'AAA'), photo('b.jpg', 'BBB'), photo('c.jpg', 'CCC')])
+    await user.upload(screen.getByLabelText('Próbka głosu'), new File(['VOICE'], 'glos.m4a', { type: 'audio/mp4' }))
+    await user.click(screen.getByRole('button', { name: 'Dodaj profil' }))
+
+    await waitFor(() => expect(sent).toHaveLength(1))
+    expect(sent[0]).toEqual({ name: 'Ola Nowa', photos: [btoa('AAA'), btoa('BBB'), btoa('CCC')], voice: btoa('VOICE') })
+    await expectNoAxeViolations(container)
+  })
+
+  it('checks the voice sample format before sending and shows server errors at the field (M5)', async () => {
+    const { sent } = reportersApi(() =>
+      HttpResponse.json({ detail: 'Próbka głosu musi zawierać co najmniej 30 s mowy' }, { status: 422 }),
+    )
+    renderWithProviders(<ReportersPage />, { me: admin })
+    const user = userEvent.setup({ applyAccept: false })
+    await screen.findByRole('row', { name: /^Anna Reporterka/ })
+
+    await user.type(screen.getByRole('textbox', { name: 'Imię i nazwisko' }), 'Ola Nowa')
+    await user.upload(screen.getByLabelText('Zdjęcia twarzy'), [photo('a.jpg'), photo('b.jpg'), photo('c.jpg')])
+    const field = screen.getByLabelText('Próbka głosu')
+    await user.upload(field, new File(['x'], 'glos.ogg', { type: 'audio/ogg' }))
+    expect(screen.getByText('Próbka głosu: dozwolone są pliki WAV, MP3 i M4A.')).toBeInTheDocument()
+    expect(field).toHaveAttribute('aria-invalid', 'true')
+    await user.click(screen.getByRole('button', { name: 'Dodaj profil' }))
+    expect(sent).toHaveLength(0)
+
+    await user.upload(field, new File(['x'], 'glos.wav', { type: 'audio/wav' }))
+    await user.click(screen.getByRole('button', { name: 'Dodaj profil' }))
+    expect(await screen.findByText('Próbka głosu musi zawierać co najmniej 30 s mowy')).toBeInTheDocument()
+    expect(field).toHaveAccessibleDescription(/Próbka głosu musi zawierać/)
+    expect(sent).toHaveLength(1)
+  })
+
+  it('adds a voice sample to an existing profile (M5)', async () => {
+    reportersApi()
+    const put: { id: string; voice: string }[] = []
+    server.use(
+      http.put('/api/reporters/:id/voice', async ({ params, request }) => {
+        const { voice } = (await request.json()) as { voice: string }
+        put.push({ id: String(params.id), voice })
+        return HttpResponse.json({ ...PROFILES[1], has_voice: true })
+      }),
+    )
+    const { user } = renderWithProviders(<ReportersPage />, { me: admin })
+
+    const piotr = await screen.findByRole('row', { name: /^Piotr Nowak/ })
+    expect(within(screen.getByRole('row', { name: /^Anna Reporterka/ })).getByRole('button', { name: 'Zmień próbkę głosu: Anna Reporterka' })).toBeInTheDocument()
+    await user.click(within(piotr).getByRole('button', { name: 'Dodaj próbkę głosu: Piotr Nowak' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Dodaj próbkę głosu: Piotr Nowak' })
+
+    await user.click(within(dialog).getByRole('button', { name: 'Zapisz próbkę' }))
+    expect(within(dialog).getByText('Wybierz plik z próbką głosu.')).toBeInTheDocument()
+    expect(put).toHaveLength(0)
+
+    await user.upload(within(dialog).getByLabelText('Próbka głosu'), new File(['GLOS'], 'piotr.mp3', { type: 'audio/mpeg' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Zapisz próbkę' }))
+
+    expect(await screen.findByText('Zapisano próbkę głosu: Piotr Nowak')).toBeInTheDocument()
+    expect(put).toEqual([{ id: '2', voice: btoa('GLOS') }])
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  })
 })
