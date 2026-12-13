@@ -17,11 +17,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import analysis_store
+from app.config import get_settings
 from app.models import Job, JobStatus
 from app.vault.service import Vault, VaultNotFoundError
 from app.worker import celery_app
+from velum_engine.audio.conversion import make_converter
 from velum_engine.contract import MediaInfo
-from velum_engine.preview import AudioRedactor, PassthroughAudioRedactor, render_previews
+from velum_engine.preview import AudioRedactor, SpeechAudioRedactor, render_previews
 
 logger = logging.getLogger(__name__)
 
@@ -32,8 +34,16 @@ FRAMES = "frames"
 FAILED = "Nie udało się przygotować podglądu"
 
 RedactorFactory = Callable[[], AudioRedactor]
-# Redaktor dźwięku podglądu wyniku; M5 podmienia go na wycinanie słów i zmianę głosu.
-AUDIO_REDACTOR: RedactorFactory = PassthroughAudioRedactor
+
+
+def speech_redactor() -> AudioRedactor:
+    """Dźwięk podglądu wyniku jak w renderze (M5): te same ustawienia audio i ten sam
+    konwerter głosu co ``processing.run_render``, więc redaktor słyszy to, co usłyszy widz."""
+    settings = get_settings().audio_settings()
+    return SpeechAudioRedactor(settings, lambda: make_converter(settings))
+
+
+AUDIO_REDACTOR: RedactorFactory = speech_redactor
 
 
 def result_name(version: int) -> str:

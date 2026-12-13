@@ -2,14 +2,32 @@
 
 import io
 from fractions import Fraction
+from pathlib import Path
 
 import av
 import numpy as np
 import pytest
 
-from velum_engine.contract import Box, Track, TrackCategory
+from velum_engine.audio.settings import AudioSettings
+from velum_engine.contract import (
+    AudioRedaction,
+    Box,
+    Category,
+    JobConfig,
+    Language,
+    MaskStyle,
+    SpeechSegment,
+    Track,
+    TrackCategory,
+    Word,
+)
 from velum_engine.media import probe
-from velum_engine.preview import PassthroughAudioRedactor, preview_size, render_previews
+from velum_engine.preview import (
+    PassthroughAudioRedactor,
+    SpeechAudioRedactor,
+    preview_size,
+    render_previews,
+)
 from velum_engine.testing import make_media
 
 
@@ -201,3 +219,94 @@ def test_preview_muxer_only_patches_file_start(frames):
     assert probe(io.BytesIO(bytes(out.data))).frame_count == frames
     if frames == 40:
         assert len(out.data) > 3 * 1024 * 1024
+
+
+# --- Dźwięk podglądu wyniku jak w renderze (M5) ---------------------------------------------
+
+
+def _speech_config(*categories, redaction=AudioRedaction.CISZA) -> JobConfig:
+    return JobConfig(
+        categories=frozenset(categories),
+        text_strict_mode=False,
+        language=Language.PL,
+        reporter_ids=(),
+        mask_style=MaskStyle.WYPELNIENIE,
+        audio_redaction=redaction,
+    )
+
+
+class _SilentVoice:
+    def __init__(self):
+        self.calls = 0
+
+    def convert(self, mono16k, speaker):
+        self.calls += 1
+        return np.zeros_like(mono16k)
+
+
+def _result_audio(segments, config, voice=None):
+    """Render podglądu wyniku z ``SpeechAudioRedactor``; zwraca (próbki mono, częstotliwość,
+    liczba wczytań konwertera)."""
+    source = _source(frames=50)
+    info = probe(source)
+    loads = []
+
+    def factory():
+        loads.append(1)
+        return voice or _SilentVoice()
+
+    redactor = SpeechAudioRedactor(AudioSettings(models_dir=Path(".")), factory)
+    result = io.BytesIO()
+    render_previews(
+        source,
+        info,
+        [],
+        original=None,
+        result=result,
+        redactor=redactor,
+        segments=segments,
+        config=config,
+    )
+    result.seek(0)
+    with av.open(result) as container:
+        rate = container.streams.audio[0].codec_context.sample_rate
+        chunks = [f.to_ndarray().mean(axis=0) for f in container.decode(audio=0)]
+    return np.concatenate(chunks), rate, len(loads)
+
+
+def _rms(samples, rate, start_ms, end_ms) -> float:
+    part = samples[start_ms * rate // 1000 : end_ms * rate // 1000]
+    return float(np.sqrt(np.mean(part**2)))
+
+
+def _reporter_with_cut_word() -> list[SpeechSegment]:
+    word = Word("Kowalski", 800, 1200, is_pii=True, pii_type="nazwisko", redacted=True)
+    return [SpeechSegment("SPEAKER_00", True, 0, 2000, [word], Language.PL)]
+
+
+def test_speech_redactor_cuts_redacted_words():
+    samples, rate, loads = _result_audio(_reporter_with_cut_word(), _speech_config(Category.GLOS))
+
+    # Słowo (z poszerzeniem 40 ms) jest wyciszone, reszta mowy reportera zostaje.
+    assert _rms(samples, rate, 850, 1150) < 0.005
+    assert _rms(samples, rate, 200, 600) > 0.03
+    assert _rms(samples, rate, 1400, 1800) > 0.03
+    assert loads == 0  # sam reporter: model zmiany głosu nie jest potrzebny
+
+
+def test_speech_redactor_changes_bystander_voice():
+    voice = _SilentVoice()
+    segments = [SpeechSegment("SPEAKER_01", False, 500, 1500, [Word("dzień", 500, 900)])]
+
+    samples, rate, loads = _result_audio(segments, _speech_config(Category.GLOS), voice)
+
+    assert loads == 1 and voice.calls >= 1
+    assert _rms(samples, rate, 600, 1400) < 0.005
+    assert _rms(samples, rate, 100, 400) > 0.03
+
+
+def test_speech_redactor_keeps_audio_without_voice_category():
+    samples, rate, loads = _result_audio(_reporter_with_cut_word(), _speech_config(Category.TWARZE))
+
+    assert _rms(samples, rate, 850, 1150) > 0.03
+    assert loads == 0

@@ -15,7 +15,7 @@ Muxer pisze sekwencyjnie i wraca tylko do nagłówka atomu ``mdat`` na początku
 
 import math
 from collections import defaultdict
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from fractions import Fraction
 from typing import BinaryIO, Protocol
 
@@ -23,8 +23,12 @@ import av
 import numpy as np
 
 from velum_engine import masks
+from velum_engine.audio import render as audio_render
+from velum_engine.audio.conversion import VoiceConverter
+from velum_engine.audio.settings import AudioSettings
 from velum_engine.contract import (
     Box,
+    Category,
     JobConfig,
     MaskStyle,
     MediaInfo,
@@ -42,8 +46,8 @@ KEYFRAME_S = 2
 
 
 class AudioRedactor(Protocol):
-    """Dźwięk podglądu wyniku. M6 daje wersję bez zmian; M5 podłącza wycinanie słów
-    i zmianę głosu (WF-20, WF-21), a ``processed`` mówi interfejsowi, czy zmiany są słyszalne."""
+    """Dźwięk podglądu wyniku; ``processed`` mówi interfejsowi, czy słychać w nim zmiany
+    dźwięku z renderu (wycięte słowa, zmiana głosu)."""
 
     processed: bool
 
@@ -73,6 +77,53 @@ class PassthroughAudioRedactor:
             if not container.streams.audio:
                 return
             yield from container.decode(container.streams.audio[0])
+
+
+# Długość ramki oddawanej koderowi podglądu (próbki); koder i tak dzieli dźwięk po swojemu.
+FRAME_SAMPLES = 1024
+
+
+class SpeechAudioRedactor:
+    """Dźwięk podglądu wyniku taki jak w renderze (WF-20, WF-21, WF-24): bip albo cisza na
+    wyciętych słowach i zmiana głosu osób postronnych według bieżącej transkrypcji, z tymi
+    samymi ustawieniami i tym samym konwerterem głosu co ``pipeline.render``.
+
+    Gdy zadanie nie obejmuje kategorii Głos albo nie ma czego zmienić, dźwięk zostaje bez
+    zmian, jak w wyniku. Model zmiany głosu ładuje się dopiero, gdy są osoby postronne."""
+
+    processed = True
+
+    def __init__(self, settings: AudioSettings, voice: Callable[[], VoiceConverter]) -> None:
+        self._settings = settings
+        self._voice = voice
+
+    def frames(
+        self,
+        source: BinaryIO,
+        info: MediaInfo,
+        segments: list[SpeechSegment],
+        config: JobConfig | None,
+    ) -> Iterator[av.AudioFrame]:
+        speech = config is not None and Category.GLOS in config.categories
+        if not speech or not segments:
+            yield from PassthroughAudioRedactor().frames(source, info, segments, config)
+            return
+        edit = audio_render.plan_edit(segments, config.audio_redaction, self._settings)
+        if not edit.redacted and not edit.converted:
+            yield from PassthroughAudioRedactor().frames(source, info, segments, config)
+            return
+        audio = audio_render.decode_audio(source)
+        if audio is None:
+            return
+        converter = self._voice() if edit.converted else None
+        samples = audio_render.apply(audio.samples, audio.rate, edit, converter, self._settings)
+        time_base = Fraction(1, audio.rate)
+        for offset in range(0, samples.shape[1], FRAME_SAMPLES):
+            chunk = np.ascontiguousarray(samples[:, offset : offset + FRAME_SAMPLES])
+            frame = av.AudioFrame.from_ndarray(chunk, format="fltp", layout=audio.layout)
+            frame.sample_rate, frame.time_base = audio.rate, time_base
+            frame.pts = audio.lead + offset
+            yield frame
 
 
 def preview_size(width: int, height: int) -> tuple[int, int]:

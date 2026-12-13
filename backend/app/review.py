@@ -36,8 +36,8 @@ READABLE = frozenset(
 )
 # Największe okno ramek w jednym zapytaniu (ok. 60 s przy 25 kl/s).
 MAX_BOX_WINDOW = 1500
-# Podgląd wyniku nie zawiera jeszcze zmian dźwięku: M5 podłącza redaktora dźwięku.
-PREVIEW_AUDIO_PROCESSED = False
+# Podgląd wyniku zawiera zmiany dźwięku z renderu (``previews.speech_redactor``, M5).
+PREVIEW_AUDIO_PROCESSED = True
 
 NOT_ANALYZED = "Analiza jeszcze trwa albo się nie powiodła"
 SHREDDED = "Dane przeglądu zostały usunięte po upływie retencji"

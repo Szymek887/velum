@@ -3,16 +3,24 @@
 import io
 
 import av
+import numpy as np
 import pytest
 from sqlalchemy import update
 
 from app import analysis_store, previews, processing, retention
+from app.config import get_settings
 from app.crypto.keys import KeyProvider
 from app.models import Job, JobStatus, Role
 from app.vault.service import Vault
 from tests.factories import make_job, make_user
 from velum_engine.analyzers import NullAudioAnalyzer, NullVideoAnalyzer
-from velum_engine.contract import AnalysisResult
+from velum_engine.contract import (
+    AnalysisResult,
+    AudioRedaction,
+    Category,
+    SpeechSegment,
+    Word,
+)
 from velum_engine.media import probe
 from velum_engine.preview import render_previews
 from velum_engine.testing import make_media
@@ -169,3 +177,50 @@ def test_preview_deleted_with_job_shred(db, vault, frozen_clock):
     retention.sweep(db, vault)
 
     assert not list((vault.root / "vault").rglob("*.enc"))
+
+
+class _SilentVoice:
+    def convert(self, mono16k, speaker):
+        return np.zeros_like(mono16k)
+
+
+def _rms(samples, rate, start_ms, end_ms) -> float:
+    part = samples[start_ms * rate // 1000 : end_ms * rate // 1000]
+    return float(np.sqrt(np.mean(part**2)))
+
+
+def test_result_preview_has_audio_changes_from_render(db, vault, monkeypatch):
+    """M5: podgląd wyniku wycina słowa i zmienia głos osób postronnych jak render (WF-24)."""
+    job = _job(db, vault, frames=50)
+    job.categories = [Category.TWARZE.value, Category.GLOS.value]
+    job.audio_redaction = AudioRedaction.CISZA
+    segments = [
+        SpeechSegment(
+            "SPEAKER_00",
+            True,
+            0,
+            800,
+            [Word("Jan", 100, 300), Word("Kowalski", 300, 600, True, "nazwisko", True)],
+        ),
+        SpeechSegment("SPEAKER_01", False, 1200, 1800, [Word("dzień", 1200, 1600)]),
+    ]
+    analysis_store.save_result(db, vault, job.id, AnalysisResult(segments=segments))
+    db.commit()
+    methods = []
+
+    def converter(settings):
+        methods.append(settings.voice_method)
+        return _SilentVoice()
+
+    monkeypatch.setattr(previews, "make_converter", converter)
+
+    previews.run_preview(db, vault, job.id, 0)
+
+    assert _reload(db, job).preview_result_version == 0
+    with av.open(vault.blob_reader(job.id, previews.result_name(0))) as container:
+        rate = container.streams.audio[0].codec_context.sample_rate
+        samples = np.concatenate([f.to_ndarray().mean(axis=0) for f in container.decode(audio=0)])
+    assert _rms(samples, rate, 350, 550) < 0.005  # wycięte słowo reportera
+    assert _rms(samples, rate, 1300, 1700) < 0.005  # głos osoby postronnej (atrapa: cisza)
+    assert _rms(samples, rate, 100, 250) > 0.03  # reszta mowy reportera bez zmian
+    assert methods == [get_settings().voice_method]

@@ -112,7 +112,7 @@ def test_review_lists_tracks_segments_and_media(client, db, operator, redaktor):
         "original": False,
         "result_version": None,
         "version": 0,
-        "audio_processed": False,
+        "audio_processed": True,
         "error": None,
     }
 
