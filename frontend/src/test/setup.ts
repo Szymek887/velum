@@ -1,6 +1,9 @@
 import '@testing-library/jest-dom/vitest'
-import { cleanup } from '@testing-library/react'
+import { cleanup, configure } from '@testing-library/react'
 import { afterEach } from 'vitest'
+
+// Strony są ładowane leniwie; pierwsze ładowanie w zimnym procesie testów bywa dłuższe niż 1 s.
+configure({ asyncUtilTimeout: 3000 })
 
 // jsdom nie odtwarza mediów ani nie rysuje: zamiast komunikatów „not implemented” proste atrapy.
 // Test, który sprawdza brak obsługi kodeka, nadpisuje ``canPlayType`` u siebie.
