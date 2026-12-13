@@ -6,14 +6,12 @@ import type { Analysis, Job } from '../../api/types'
 import { formatDuration } from '../../format'
 import { Alert, PageHeader, StatusBadge } from '../../ui/parts'
 import { Spinner } from '../../ui/Spinner'
-import { type ReviewModel, buildModel } from './analysisModel'
+import { type ReviewModel, analysisKey, buildModel } from './analysisModel'
 import type { ViewMode } from './MaskOverlay'
 import { Player } from './Player'
 import styles from './ReviewPage.module.css'
 import { Timeline } from './Timeline'
 import { useFrameClock } from './useFrameClock'
-
-export const analysisKey = (jobId: string) => ['analysis', jobId] as const
 
 /** Skróty nie działają w polach formularza, w oknach dialogowych ani (spacja) na przyciskach. */
 function ignoresShortcut(target: EventTarget | null, key: string): boolean {

@@ -34,6 +34,8 @@ export interface ReviewModel {
   cuts: Span[]
 }
 
+export const analysisKey = (jobId: string) => ['analysis', jobId] as const
+
 export const CATEGORY_ORDER: TrackCategory[] = ['twarz', 'tablica', 'tekst', 'recznie']
 
 export function categoryColor(category: TrackCategory): string {

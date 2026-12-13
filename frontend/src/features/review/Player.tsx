@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react'
-import { type ReactNode, useEffect, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import type { MaskStyle, MediaInfo } from '../../api/types'
 import { formatTimecode } from '../../format'
 import { Button } from '../../ui/Button'
@@ -17,7 +17,7 @@ const CODEC_TYPES: Record<string, string> = {
 const CODEC_NAMES: Record<string, string> = { h264: 'H.264', h265: 'H.265 (HEVC)' }
 
 /** D1 (a): podgląd tylko w przeglądarce, która deklaruje obsługę kodeka materiału. */
-export function canPlayCodec(media: MediaInfo): boolean {
+function canPlayCodec(media: MediaInfo): boolean {
   if (media.video_codec === 'brak') return true
   const type = CODEC_TYPES[media.video_codec]
   return Boolean(type && document.createElement('video').canPlayType(type))
@@ -75,8 +75,16 @@ export function Player({
 
   // W podglądzie wycięte fragmenty dźwięku są wyciszane (bip i cisza słychać dopiero w wyniku).
   const muted = mode === 'podglad' && isCut(model.cuts, time)
+  const mediaRef = useRef<HTMLMediaElement | null>(null)
+  const attach = useCallback(
+    (el: HTMLMediaElement | null) => {
+      mediaRef.current = el
+      onElement(el)
+    },
+    [onElement],
+  )
   useEffect(() => {
-    if (element) element.muted = muted
+    if (mediaRef.current) mediaRef.current.muted = muted
   }, [element, muted])
 
   const [dw, dh] = model.hasVideo ? displaySize(model.width, model.height, model.rotation) : [16, 9]
@@ -97,7 +105,7 @@ export function Player({
       ) : model.hasVideo ? (
         <div className={styles.stage} style={{ aspectRatio: `${dw} / ${dh}` }}>
           <video
-            ref={onElement}
+            ref={attach}
             className={styles.video}
             src={src}
             preload="auto"
@@ -117,7 +125,7 @@ export function Player({
         </div>
       ) : (
         <div className={styles.audioStage}>
-          <audio ref={onElement} src={src} preload="auto" onError={() => setFailed(true)} />
+          <audio ref={attach} src={src} preload="auto" onError={() => setFailed(true)} />
           <p>Materiał dźwiękowy — maski obrazu nie dotyczą tego pliku.</p>
         </div>
       )}

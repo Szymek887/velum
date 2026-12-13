@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 /**
  * Bieżący czas odtwarzacza odświeżany co klatkę podczas odtwarzania
@@ -7,6 +7,10 @@ import { useCallback, useEffect, useState } from 'react'
  */
 export function useFrameClock(media: HTMLMediaElement | null, duration: number) {
   const [time, setTime] = useState(0)
+  const mediaRef = useRef(media)
+  useEffect(() => {
+    mediaRef.current = media
+  }, [media])
 
   useEffect(() => {
     if (!media) return
@@ -51,10 +55,10 @@ export function useFrameClock(media: HTMLMediaElement | null, duration: number) 
   const seek = useCallback(
     (seconds: number) => {
       const t = Math.min(Math.max(0, seconds), Math.max(0, duration))
-      if (media) media.currentTime = t
+      if (mediaRef.current) mediaRef.current.currentTime = t
       setTime(t)
     },
-    [media, duration],
+    [duration],
   )
 
   return { time, seek }
