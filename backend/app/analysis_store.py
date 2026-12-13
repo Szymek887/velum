@@ -7,6 +7,7 @@ a po upływie retencji są usuwane razem z kluczem (WF-37).
 import json
 import uuid
 from dataclasses import asdict
+from typing import Any
 
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
@@ -95,3 +96,37 @@ def load_segments(db: Session, vault: Vault, job_id: uuid.UUID) -> list[contract
         )
         for row in rows
     ]
+
+
+# Odczyt i zapis pojedynczych wierszy na potrzeby przeglądu i korekt redaktora (M6).
+
+
+def frames_of(vault: Vault, row: Track) -> list[list[int]]:
+    """Ramki ścieżki jako ``[klatka, x, y, w, h]``."""
+    return json.loads(vault.unseal(row.job_id, FRAMES_CONTEXT, row.frames_enc))
+
+
+def seal_frames(vault: Vault, job_id: uuid.UUID, frames: list[list[int]]) -> bytes:
+    return vault.seal(job_id, FRAMES_CONTEXT, json.dumps(frames).encode())
+
+
+def words_of(vault: Vault, row: SpeechSegment) -> list[dict[str, Any]]:
+    return json.loads(vault.unseal(row.job_id, WORDS_CONTEXT, row.words_enc))
+
+
+def seal_words(vault: Vault, job_id: uuid.UUID, words: list[dict[str, Any]]) -> bytes:
+    return vault.seal(job_id, WORDS_CONTEXT, json.dumps(words).encode())
+
+
+def track_rows(db: Session, job_id: uuid.UUID) -> list[Track]:
+    return list(db.scalars(select(Track).where(Track.job_id == job_id).order_by(Track.id)))
+
+
+def segment_rows(db: Session, job_id: uuid.UUID) -> list[SpeechSegment]:
+    return list(
+        db.scalars(
+            select(SpeechSegment)
+            .where(SpeechSegment.job_id == job_id)
+            .order_by(SpeechSegment.start_ms, SpeechSegment.id)
+        )
+    )
