@@ -10,7 +10,7 @@ import { STATUS } from '../../../teksty'
 import { Button } from '../../../ui/Button'
 import { ConfirmDialog } from '../../../ui/Dialog'
 import { SelectField } from '../../../ui/fields'
-import { Alert, DataTable, EmptyState, PageHeader, ProgressBar, StatusBadge } from '../../../ui/parts'
+import { Alert, DataTable, EmptyState, PageHeader, Pager, ProgressBar, StatusBadge } from '../../../ui/parts'
 import { Spinner } from '../../../ui/Spinner'
 import { useToast } from '../../../ui/Toast'
 import { useAuth } from '../../auth/AuthProvider'
@@ -209,19 +209,7 @@ export default function JobsPage() {
         </DataTable>
       ) : null}
 
-      {pages > 1 ? (
-        <nav aria-label="Strony listy zadań" className={styles.pager}>
-          <Button size="sm" disabled={page <= 1} onClick={() => goTo(page - 1)}>
-            Poprzednia
-          </Button>
-          <span className="tabular">
-            Strona {page} z {pages}
-          </span>
-          <Button size="sm" disabled={page >= pages} onClick={() => goTo(page + 1)}>
-            Następna
-          </Button>
-        </nav>
-      ) : null}
+      <Pager label="Strony listy zadań" page={page} pages={pages} onPage={goTo} />
 
       <ConfirmDialog
         open={toDelete !== null}

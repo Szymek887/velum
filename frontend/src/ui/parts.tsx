@@ -15,6 +15,7 @@ import type { ReactNode } from 'react'
 import type { JobStatus } from '../api/types'
 import { STATUS } from '../teksty'
 import styles from './parts.module.css'
+import { Button } from './Button'
 
 const STATUS_ICON: Record<JobStatus, typeof Clock> = {
   w_kolejce: Clock,
@@ -143,5 +144,33 @@ export function DataTable({ caption, children }: { caption: string; children: Re
         {children}
       </table>
     </div>
+  )
+}
+
+/** Przełącznik stron listy; nie pokazuje się, gdy jest tylko jedna strona. */
+export function Pager({
+  label,
+  page,
+  pages,
+  onPage,
+}: {
+  label: string
+  page: number
+  pages: number
+  onPage: (page: number) => void
+}) {
+  if (pages <= 1) return null
+  return (
+    <nav aria-label={label} className={styles.pager}>
+      <Button size="sm" disabled={page <= 1} onClick={() => onPage(page - 1)}>
+        Poprzednia
+      </Button>
+      <span className="tabular">
+        Strona {page} z {pages}
+      </span>
+      <Button size="sm" disabled={page >= pages} onClick={() => onPage(page + 1)}>
+        Następna
+      </Button>
+    </nav>
   )
 }

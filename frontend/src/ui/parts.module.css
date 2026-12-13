@@ -186,3 +186,10 @@
 .table tbody tr:last-child td {
   border-bottom: none;
 }
+
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-3);
+}
