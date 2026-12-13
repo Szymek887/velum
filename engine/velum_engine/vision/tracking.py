@@ -9,13 +9,17 @@ Zasada ostrożności:
 - Ścieżka nie łączy dwóch osób. Przy ``same_identity`` (wektory twarzy w ``payload``) numer
   ByteTracka dzieli się na odcinki, gdy wektor nowej detekcji nie pasuje do ostatnich wektorów
   odcinka; rozpoznanie reportera działa potem na każdym odcinku osobno.
-- Ścieżka, która kończy się, i ścieżka, która w ciągu 1 s zaczyna się w pobliżu, są łączone
-  „mostem”: ramki w luce są interpolowane i dopisywane do obu. Most jest więc zamaskowany,
-  o ile choć jedna z nich jest maskowana (np. obiekt zatrzymał się, gdy detektor go zgubił,
-  i ByteTrack założył nową ścieżkę).
-- Przy ``flags`` ``payload`` detekcji to znacznik (np. „słowo z danymi osobowymi”), a ścieżka
-  jest oznaczona, gdy choć jedna jej detekcja go ma: OCR, który czyta słowo poprawnie tylko
-  w części klatek, nie odsłania go w pozostałych.
+- Ścieżka, która kończy się, i ścieżka, która w ciągu 1 s zaczyna się w pobliżu (przy
+  ``words``: z podobnym tekstem), są łączone „mostem”: ramki w luce są interpolowane
+  i dopisywane do obu. Most jest więc zamaskowany, o ile choć jedna z nich jest maskowana
+  (np. obiekt zatrzymał się, gdy detektor go zgubił, i ByteTrack założył nową ścieżkę).
+- Przy ``words`` ``payload`` detekcji to ``Word``: odczytany tekst i znacznik „słowo z danymi
+  osobowymi”. Ścieżka jest oznaczona, gdy choć jedna jej detekcja go ma: OCR, który czyta
+  słowo poprawnie tylko w części klatek, nie odsłania go w pozostałych. Ścieżka nie łączy
+  jednak różnych słów: napisy dialogowe pojawiają się ciągle w tym samym miejscu, więc bez
+  podziału jedno nazwisko w napisie maskowałoby każde późniejsze słowo w tym miejscu. Numer
+  ByteTracka dzieli się na odcinki, gdy tekst nie przypomina żadnego z ostatnich odczytów
+  odcinka (``SAME_TEXT``); pomyłki OCR w tym samym słowie zostają w jednym odcinku.
 """
 
 import heapq
@@ -23,6 +27,7 @@ import itertools
 import math
 from collections import defaultdict, deque
 from dataclasses import dataclass, field, replace
+from difflib import SequenceMatcher
 from typing import Any
 
 import numpy as np
@@ -40,6 +45,30 @@ LOST_TRACK_BUFFER_30FPS = 30
 RECENT_SAMPLES = 5
 # Most łączy końce ścieżek, których środki dzieli najwyżej tyle największych boków ramki.
 BRIDGE_DISTANCE = 2.0
+# Najmniejsze podobieństwo tekstu (0–1) do któregoś z ostatnich odczytów odcinka, przy którym
+# słowo należy do tego odcinka. Pomyłki OCR w jednym słowie mają zwykle 0,5–0,97 („Kesklinn”
+# i „Keskiinn” 0,88, „VOA” i „V” 0,5), różne słowa zwykle poniżej 0,5 („came” i „the” 0,29).
+# Remis łączy: nadmiarowa maska jest bezpieczniejsza niż odsłonięte nazwisko.
+SAME_TEXT = 0.5
+_TEXT_EDGES = " ,;:!?\"'„”«».·-"
+
+
+@dataclass(frozen=True)
+class Word:
+    """Słowo z kadru: odczytany tekst i czy należy do danych osobowych."""
+
+    text: str
+    pii: bool
+
+
+def _text_key(text: str) -> str:
+    return text.strip(_TEXT_EDGES).casefold()
+
+
+def _similar(a: str, b: str) -> float:
+    if not a or not b:
+        return 1.0  # sama interpunkcja: brak podstaw do podziału
+    return SequenceMatcher(None, a, b).ratio()
 
 
 @dataclass
@@ -52,7 +81,8 @@ class TrackedObject:
 
 @dataclass
 class _Segment:
-    """Odcinek ścieżki jednej osoby; detekcje bez ``payload``, żeby nie trzymać wektorów."""
+    """Odcinek ścieżki jednej osoby albo jednego słowa; detekcje bez ``payload``, żeby nie
+    trzymać wektorów."""
 
     observed: list[tuple[int, Detection]] = field(default_factory=list)
     frames: set[int] = field(default_factory=set)
@@ -102,13 +132,13 @@ class ObjectTracker:
         stride: int = 1,
         keep_samples: int = 0,
         same_identity: float | None = None,
-        flags: bool = False,
+        words: bool = False,
     ) -> None:
         self.width, self.height = width, height
         self.stride = max(stride, 1)
         self.keep_samples = keep_samples
         self.same_identity = same_identity
-        self.flags = flags
+        self.words = words
         # Luka do 1 s (WF-13), liczona w klatkach materiału.
         self.max_gap = math.ceil(fps) + self.stride
         self._tracker = ByteTrackTracker(
@@ -126,10 +156,13 @@ class ObjectTracker:
         self._seq = itertools.count()
 
     def _fits(self, segment: _Segment, payload: Any) -> bool:
-        """Czy detekcja z wektorem ``payload`` może należeć do osoby z odcinka."""
-        if self.same_identity is None or payload is None:
+        """Czy detekcja z ``payload`` (wektor twarzy albo ``Word``) pasuje do odcinka."""
+        if payload is None or not segment.recent:
             return True
-        if not segment.recent:
+        if self.words:
+            key = _text_key(payload.text)
+            return max(_similar(r, key) for r in segment.recent) >= SAME_TEXT
+        if self.same_identity is None:
             return True
         vector = np.asarray(payload, np.float32)
         return max(float(np.dot(r, vector)) for r in segment.recent) >= self.same_identity
@@ -137,8 +170,9 @@ class ObjectTracker:
     def _add(self, segment: _Segment, frame: int, det: Detection) -> None:
         segment.observed.append((frame, replace(det, payload=None)))
         segment.frames.add(frame)
-        if self.flags:
-            segment.flagged = segment.flagged or bool(det.payload)
+        if self.words:
+            segment.flagged = segment.flagged or det.payload.pii
+            segment.recent.append(_text_key(det.payload.text))
             return
         if det.payload is None:
             return
@@ -169,7 +203,7 @@ class ObjectTracker:
             det = detections[int(idx)]
             segment = self._current.get(int(track_id))
             if segment is None or not self._fits(segment, det.payload):
-                # Inna osoba pod tym samym numerem: nowy odcinek, osobne rozpoznanie.
+                # Inna osoba albo inne słowo pod tym samym numerem: nowy odcinek.
                 segment = _Segment()
                 self._segments.append(segment)
                 self._current[int(track_id)] = segment
@@ -225,6 +259,16 @@ class ObjectTracker:
         boxes = {f: to_box(d, f, self.width, self.height) for f, d in dets.items()}
         return {f: b for f, b in boxes.items() if b is not None}
 
+    def _same_word(self, a: _Segment, b: _Segment) -> bool:
+        """Czy dwa odcinki słów mogą być tym samym słowem (zawsze, gdy to nie słowa).
+
+        Most między różnymi słowami w tym samym miejscu (napis dialogowy) przeniósłby maskę
+        nazwiska na słowa wyświetlane w luce.
+        """
+        if not self.words or not a.recent or not b.recent:
+            return True
+        return max(_similar(x, y) for x in a.recent for y in b.recent) >= SAME_TEXT
+
     def _bridge(self, segments: list[_Segment], boxes: list[dict[int, Box]]) -> None:
         """Wypełnia luki do 1 s między końcem jednej ścieżki a początkiem pobliskiej."""
         starts: dict[int, list[int]] = defaultdict(list)
@@ -235,7 +279,7 @@ class ObjectTracker:
             for fb in range(fa + 2, fa + self.max_gap + 1):
                 for j in starts.get(fb, ()):
                     b = segments[j].observed[0][1]
-                    if j == i or not _near(a, b):
+                    if j == i or not _near(a, b) or not self._same_word(segment, segments[j]):
                         continue
                     gap = {f: _lerp(a, b, (f - fa) / (fb - fa)) for f in range(fa + 1, fb)}
                     for f, box in self._clip(gap).items():

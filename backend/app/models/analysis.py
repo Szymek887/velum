@@ -22,7 +22,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
 from app.models.job import pg_enum
-from velum_engine.contract import TrackCategory, TrackingState, TrackSource
+from velum_engine.contract import Language, TrackCategory, TrackingState, TrackSource
 
 
 class Track(Base):
@@ -66,3 +66,5 @@ class SpeechSegment(Base):
     start_ms: Mapped[int]
     end_ms: Mapped[int]
     words_enc: Mapped[bytes] = mapped_column(LargeBinary)
+    # Język rozpoznany w segmencie; brak dla segmentów zapisanych przed M5.
+    language: Mapped[Language | None] = mapped_column(pg_enum(Language, "language"))

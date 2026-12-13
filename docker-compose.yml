@@ -19,6 +19,14 @@ x-backend-env: &backend-env
   # Progi podobieństwa twarzy do profilu reportera: odsłonięcie i oznaczenie do przeglądu.
   VELUM_REPORTER_ACCEPT: ${VELUM_REPORTER_ACCEPT:-0.45}
   VELUM_REPORTER_REVIEW: ${VELUM_REPORTER_REVIEW:-0.30}
+  # Analiza mowy: model Whispera, próg rozdzielania mówców, metoda zmiany głosu osób
+  # postronnych (knnvc albo mcadams), próg podobieństwa głosu do profilu reportera i próg
+  # pewności słowa (niżej jest wycinane).
+  VELUM_WHISPER_MODEL: ${VELUM_WHISPER_MODEL:-large-v3-turbo}
+  VELUM_DIARIZATION_THRESHOLD: ${VELUM_DIARIZATION_THRESHOLD:-0.5}
+  VELUM_VOICE_METHOD: ${VELUM_VOICE_METHOD:-knnvc}
+  VELUM_VOICE_ACCEPT: ${VELUM_VOICE_ACCEPT:-0.50}
+  VELUM_ASR_UNSURE: ${VELUM_ASR_UNSURE:-0.30}
 
 services:
   db:
@@ -53,6 +61,9 @@ services:
     build:
       context: .
       dockerfile: deploy/backend.Dockerfile
+      args:
+        # Model Whispera wbudowany w obraz; musi zgadzać się z VELUM_WHISPER_MODEL w czasie pracy.
+        VELUM_WHISPER_MODEL: ${VELUM_WHISPER_MODEL:-large-v3-turbo}
     image: velum-backend:dev
     restart: unless-stopped
     environment: *backend-env
@@ -78,12 +89,24 @@ services:
 
   worker:
     # Ten sam obraz co backend; budowany raz przez usługę backend.
-    # Analiza i render: najwyżej 3 zadania naraz.
+    # Analiza i render: domyślnie najwyżej 3 zadania naraz (rozdz. 7.2). Każdy proces workera
+    # ładuje własne modele i przy zadaniu z mową zajmuje do ok. 6 GB pamięci, więc na maszynie
+    # z mniejszą pamięcią zmniejsz liczbę zadań i limit (README, „Przetwarzanie zadań”).
     image: velum-backend:dev
     pull_policy: never
     restart: unless-stopped
     command:
-      ["celery", "-A", "app.worker", "worker", "-Q", "processing,celery", "--concurrency=3", "--loglevel=info"]
+      - celery
+      - -A
+      - app.worker
+      - worker
+      - -Q
+      - processing,celery
+      - --concurrency=${VELUM_WORKER_CONCURRENCY:-3}
+      - --loglevel=info
+    # Po przekroczeniu limitu jądro zabija proces workera, a nie bazę czy całą maszynę;
+    # przerwane zadanie wraca do kolejki (NF-19).
+    mem_limit: ${VELUM_WORKER_MEMORY:-24g}
     # Czas na łagodne zakończenie bieżących zadań przy zatrzymaniu.
     stop_grace_period: 60s
     environment: *backend-env

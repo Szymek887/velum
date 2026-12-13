@@ -8,6 +8,7 @@ zamarł, np. po zabiciu workera.
 
 import logging
 import shutil
+import threading
 import uuid
 from collections.abc import Callable
 from dataclasses import replace
@@ -24,12 +25,12 @@ from app.config import get_settings
 from app.models import Job, JobStatus, ResultFile
 from app.vault.service import Vault
 from app.worker import celery_app
-from velum_engine.analyzers import (
-    AudioAnalyzer,
-    NullAudioAnalyzer,
-    VideoAnalyzer,
-)
-from velum_engine.contract import MediaInfo
+from velum_engine.analyzers import AudioAnalyzer, VideoAnalyzer
+from velum_engine.audio import subtitles
+from velum_engine.audio.analyzer import SpeechAnalyzer
+from velum_engine.audio.conversion import VoiceConverter, make_converter
+from velum_engine.audio.settings import AudioSettings
+from velum_engine.contract import Category, MediaInfo, SpeechSegment
 from velum_engine.media import EXTENSIONS
 from velum_engine.pipeline import analyze, render
 from velum_engine.vision.analyzer import VisionAnalyzer
@@ -37,6 +38,8 @@ from velum_engine.vision.analyzer import VisionAnalyzer
 logger = logging.getLogger(__name__)
 
 PROGRESS_INTERVAL = timedelta(seconds=2)
+# Co tyle wątek znaku życia odświeża heartbeat próby (znacznie poniżej job_stale_s).
+KEEPALIVE_INTERVAL = timedelta(seconds=20)
 RESULT_TZ = ZoneInfo("Europe/Warsaw")
 # Długość nazwy wyniku podawanej użytkownikowi (kolumna ResultFile.filename).
 RESULT_NAME_MAX = 255
@@ -44,20 +47,27 @@ FAILURE_MESSAGE = "Błąd przetwarzania materiału"
 GAVE_UP_MESSAGE = "Przetwarzanie przerwane po kolejnych awariach"
 
 Analyzers = Callable[[], tuple[VideoAnalyzer, AudioAnalyzer]]
+# Konwerter zmiany głosu tworzony z ustawień (w testach zastępowany atrapą).
+VoiceFactory = Callable[[AudioSettings], VoiceConverter]
 
 
 _VISION: VisionAnalyzer | None = None
+_SPEECH: SpeechAnalyzer | None = None
 
 
 def default_analyzers() -> tuple[VideoAnalyzer, AudioAnalyzer]:
-    """Analizatory używane przez worker: detektory obrazu (M4); mowa dochodzi w M5.
+    """Analizatory używane przez worker: detektory obrazu (M4) i analiza mowy (M5).
 
-    Jeden analizator obrazu na proces, więc modele ładują się raz (przy pierwszym zadaniu).
+    Po jednym analizatorze na proces, więc modele ładują się raz (przy pierwszym zadaniu,
+    które ich potrzebuje).
     """
-    global _VISION
+    global _VISION, _SPEECH
+    settings = get_settings()
     if _VISION is None:
-        _VISION = VisionAnalyzer(get_settings().vision_settings())
-    return _VISION, NullAudioAnalyzer()
+        _VISION = VisionAnalyzer(settings.vision_settings())
+    if _SPEECH is None:
+        _SPEECH = SpeechAnalyzer(settings.audio_settings())
+    return _VISION, _SPEECH
 
 
 ANALYZERS: Analyzers = default_analyzers
@@ -109,6 +119,9 @@ def claim(
     return job
 
 
+_WORKING = (JobStatus.ANALIZA, JobStatus.EKSPORT)
+
+
 class ProgressWriter:
     """Zapisuje postęp, przewidywany czas i heartbeat najwyżej co 2 s (WF-11, NF-19)."""
 
@@ -118,9 +131,13 @@ class ProgressWriter:
         self.attempt = attempt
         self.started = clock.utcnow()
         self.last_write = self.started
+        # Ostatnie wywołanie (także pominięte przez ograniczenie częstości zapisu): po nim
+        # wątek znaku życia ocenia, czy przetwarzanie wciąż idzie.
+        self.last_call = self.started
 
     def __call__(self, value: float) -> None:
         now = clock.utcnow()
+        self.last_call = now
         if now - self.last_write < PROGRESS_INTERVAL:
             return
         elapsed = (now - self.started).total_seconds()
@@ -136,7 +153,51 @@ class ProgressWriter:
             raise Superseded()
 
 
-_WORKING = (JobStatus.ANALIZA, JobStatus.EKSPORT)
+class Keepalive:
+    """Odświeża ``heartbeat_at`` próby w osobnym wątku i osobnej sesji, gdy przetwarzanie
+    długo nie raportuje postępu: ładowanie modeli mowy, fragment Whispera albo kNN-VC przy
+    obciążonym procesorze, dekodowanie i kodowanie dźwięku (NF-19).
+
+    Watchdog nadal wykrywa zabity worker (wątek ginie z procesem) i zawieszoną próbę: wątek
+    przestaje odświeżać, gdy od ostatniego wywołania postępu minęło ``job_stale_s``, więc
+    zawieszona próba zostaje ponowiona najpóźniej po dwóch takich okresach.
+    """
+
+    def __init__(self, db: Session, writer: ProgressWriter) -> None:
+        self._bind = db.get_bind()
+        self._writer = writer
+        self._quiet = timedelta(seconds=get_settings().job_stale_s)
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, name="velum-keepalive", daemon=True)
+
+    def __enter__(self) -> "Keepalive":
+        self._thread.start()
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self._stop.set()
+        self._thread.join()
+
+    def _run(self) -> None:
+        while not self._stop.wait(KEEPALIVE_INTERVAL.total_seconds()):
+            now = clock.utcnow()
+            if now - self._writer.last_call > self._quiet:
+                continue
+            try:
+                with Session(self._bind) as session:
+                    session.execute(
+                        update(Job)
+                        .where(
+                            Job.id == self._writer.job_id,
+                            Job.attempt == self._writer.attempt,
+                            Job.status.in_(_WORKING),
+                        )
+                        .values(heartbeat_at=now)
+                    )
+                    session.commit()
+            except Exception:
+                # Następna próba za KEEPALIVE_INTERVAL; zapis postępu nadal odświeża heartbeat.
+                logger.warning("Nie udało się odświeżyć znaku życia zadania", exc_info=True)
 
 
 def fail(db: Session, job_id: uuid.UUID, attempt: int, stage: str) -> bool:
@@ -179,14 +240,15 @@ def run_analysis(
         info = MediaInfo.from_json(job.media)
         # Profil usunięty po utworzeniu zadania jest pomijany: jego twarz zostanie zamaskowana.
         config = replace(job.config(), reporters=reporters.load(db, vault.keys, job.reporter_ids))
-        with vault.original_reader(job_id) as reader:
+        writer = ProgressWriter(db, job_id, attempt)
+        with vault.original_reader(job_id) as reader, Keepalive(db, writer):
             result = analyze(
                 reader,
                 info,
                 config,
                 video=video,
                 audio=audio,
-                progress=ProgressWriter(db, job_id, attempt),
+                progress=writer,
             )
         job = _lock(db, job_id)
         if job is None or job.attempt != attempt:
@@ -246,8 +308,40 @@ def _remove_older_attempts(root: Path, job_id: uuid.UUID, attempt: int) -> None:
             shutil.rmtree(path, ignore_errors=True)
 
 
-def run_render(db: Session, vault: Vault, job_id: uuid.UUID, attempt: int) -> None:
-    """Renderuje wynik zatwierdzonego zadania (WF-26); zadania niezatwierdzonego nie rusza."""
+def _write_subtitles(
+    target_dir: Path, info: MediaInfo, segments: list[SpeechSegment] | None
+) -> Path | None:
+    """Napisy SRT i transkrypcja TXT obok wyniku; zwraca ścieżkę napisów albo ``None``, gdy
+    zadanie nie ma mowy (bez kategorii Głos, bez ścieżki dźwiękowej, bez wykrytych słów).
+
+    Zawierają tylko to, co słychać w wyniku: wycięte słowa są zastąpione ``[usunięto]``,
+    a mówcy mają etykiety bez nazwisk (WF-22).
+    """
+    if segments is None or info.audio_codec is None:
+        return None
+    text = subtitles.to_srt(segments)
+    if not text:
+        return None
+    srt = target_dir / "result.srt"
+    # Końce linii zawsze \n, niezależnie od systemu, na którym działa worker.
+    srt.write_text(text, encoding="utf-8", newline="\n")
+    srt.with_suffix(".txt").write_text(subtitles.to_text(segments), encoding="utf-8", newline="\n")
+    return srt
+
+
+def run_render(
+    db: Session,
+    vault: Vault,
+    job_id: uuid.UUID,
+    attempt: int,
+    *,
+    voice: VoiceFactory | None = None,
+) -> None:
+    """Renderuje wynik zatwierdzonego zadania (WF-26); zadania niezatwierdzonego nie rusza.
+
+    Przy kategorii Głos dźwięk jest zmieniany według przejrzanej transkrypcji (bip lub cisza,
+    zmiana głosu osób postronnych), a obok wyniku powstają napisy i transkrypcja.
+    """
     job = claim(db, job_id, attempt, {JobStatus.ZATWIERDZONE}, JobStatus.EKSPORT)
     if job is None:
         return
@@ -256,6 +350,12 @@ def run_render(db: Session, vault: Vault, job_id: uuid.UUID, attempt: int) -> No
         info = MediaInfo.from_json(job.media)
         filename = result_filename(job.source, info, clock.utcnow())
         tracks = analysis_store.load_tracks(db, vault, job_id)
+        # Bez kategorii Głos dźwięk jest kopiowany bez zmian i napisy nie powstają.
+        speech = Category.GLOS.value in job.categories
+        segments = analysis_store.load_segments(db, vault, job_id) if speech else None
+        redaction = job.audio_redaction
+        audio_settings = get_settings().audio_settings()
+        make_voice = voice or make_converter
         db.rollback()
         # Pozostałości po przerwanych próbach nie mogą trafić do wyniku ani zostać na dysku.
         _remove_older_attempts(vault.root, job_id, attempt)
@@ -263,7 +363,8 @@ def run_render(db: Session, vault: Vault, job_id: uuid.UUID, attempt: int) -> No
         # Na dysku stała nazwa: nazwa dla użytkownika trafia tylko do Content-Disposition,
         # więc długość ani znaki nazwy źródła nie mogą zepsuć zapisu.
         dst = target_dir / f"result.{EXTENSIONS[info.container]}"
-        with vault.original_reader(job_id) as reader:
+        writer = ProgressWriter(db, job_id, attempt)
+        with vault.original_reader(job_id) as reader, Keepalive(db, writer):
             render(
                 reader,
                 info,
@@ -271,8 +372,14 @@ def run_render(db: Session, vault: Vault, job_id: uuid.UUID, attempt: int) -> No
                 job.mask_style,
                 dst,
                 preset=get_settings().encoder_preset,
-                progress=ProgressWriter(db, job_id, attempt),
+                progress=writer,
+                segments=segments,
+                audio_redaction=redaction,
+                # Model zmiany głosu ładuje się dopiero, gdy są osoby postronne.
+                voice=lambda: make_voice(audio_settings),
+                audio_settings=audio_settings,
             )
+        srt = _write_subtitles(target_dir, info, segments)
         job = _lock(db, job_id)
         if job is None or job.attempt != attempt:
             raise Superseded()
@@ -285,6 +392,7 @@ def run_render(db: Session, vault: Vault, job_id: uuid.UUID, attempt: int) -> No
                 video_codec=info.video_codec,
                 audio_codec=info.audio_codec,
                 size_bytes=dst.stat().st_size,
+                subtitles_path=srt.relative_to(vault.root).as_posix() if srt else None,
             )
         )
         job.status = JobStatus.GOTOWE

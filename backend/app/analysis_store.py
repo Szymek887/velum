@@ -94,6 +94,7 @@ def save_result(
                 is_reporter=segment.is_reporter,
                 start_ms=segment.start_ms,
                 end_ms=segment.end_ms,
+                language=segment.language,
                 words_enc=vault.seal(job_id, WORDS_CONTEXT, json.dumps(words).encode()),
             )
         )
@@ -129,6 +130,7 @@ def load_segments(db: Session, vault: Vault, job_id: uuid.UUID) -> list[contract
             is_reporter=row.is_reporter,
             start_ms=row.start_ms,
             end_ms=row.end_ms,
+            language=row.language,
             words=segment_words(vault, row),
         )
         for row in rows

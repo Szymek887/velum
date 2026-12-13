@@ -1,4 +1,4 @@
-# 0001. Podgląd przeglądu jako osobne pliki zamiast odtwarzania oryginału
+# 0004. Podgląd przeglądu jako osobne pliki zamiast odtwarzania oryginału
 
 - **Data:** 2026-12-09
 - **Kamień milowy:** M6 (widok przeglądu, WF-24, NF-09, NF-18)
@@ -26,7 +26,7 @@ Podgląd wyniku ma wersję (`preview_version`). Każda korekta zwiększa wersję
 
 Dopóki podgląd wyniku nie odpowiada bieżącym korektom, odtwarzacz w widoku „Wynik” pokazuje podgląd oryginału z maskami dorysowanymi na `<canvas>` (powiększonymi o 15% jak w renderze) i informację, że podgląd jest odświeżany. Widok „Oryginał” zawsze rysuje obrysy ścieżek z etykietami.
 
-## Konsekwencje
+## Skutki
 
 - Odtwarzanie działa w każdej wspieranej przeglądarce, niezależnie od formatu oryginału. Chromium z Playwright nie ma kodeka H.264, dlatego testy e2e używają Google Chrome.
 - Sejf zajmuje więcej miejsca (dwa dodatkowe pliki na zadanie). Podglądy podlegają tej samej retencji i crypto-shreddingowi co oryginał.

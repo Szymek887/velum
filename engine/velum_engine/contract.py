@@ -178,6 +178,8 @@ class Word:
     redacted: bool = False
     # Zmienione ręcznie przez redaktora (WF-25); ``is_pii`` zostaje wynikiem analizy.
     edited: bool = False
+    # Pewność rozpoznania słowa (0-1); nie trafia do API przeglądu, służy regule „niezrozumiałe”.
+    probability: float | None = None
 
 
 @dataclass
@@ -187,6 +189,23 @@ class SpeechSegment:
     start_ms: int
     end_ms: int
     words: list[Word] = field(default_factory=list)
+    # Język rozpoznany w segmencie (``pl`` albo ``en``) po analizie mowy.
+    language: Language | None = None
+
+
+@dataclass(frozen=True)
+class VisualContext:
+    """Wynik analizy obrazu przekazywany analizie mowy (dopasowanie głosu do twarzy).
+
+    ``frame_ms[i]`` to czas prezentacji klatki ``i`` w ms (z ``frame.time``), więc zmienne
+    fps nie przesuwa dopasowania; numeracja klatek jak w ``Box.frame``."""
+
+    tracks: tuple[Track, ...] = ()
+    frame_ms: tuple[int, ...] = ()
+
+
+# Pusty kontekst: domyślna wartość parametru ``visual`` (bez wywołania w argumencie).
+NO_VISUAL = VisualContext()
 
 
 @dataclass

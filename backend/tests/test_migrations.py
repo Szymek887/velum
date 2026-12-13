@@ -23,9 +23,9 @@ def test_migrations_single_head():
     assert len(heads) == 1, f"Kilka głów migracji: {heads}; popraw down_revision po scaleniu"
 
 
-def test_upgrade_downgrade_0006(postgres_url):
+def test_upgrade_downgrade_0007(postgres_url):
     config = _config(postgres_url)
-    command.downgrade(config, "0005")
+    command.downgrade(config, "0006")
     engine = sqlalchemy.create_engine(postgres_url)
     try:
         columns = {c["name"] for c in sqlalchemy.inspect(engine).get_columns("tracks")}

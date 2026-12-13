@@ -1,4 +1,4 @@
-# 0002. Śledzenie ręcznej maski trackerem VitTrack
+# 0005. Śledzenie ręcznej maski trackerem VitTrack
 
 - **Data:** 2026-12-09
 - **Kamień milowy:** M6 (korekty redaktora, WF-25, T-12)
@@ -25,7 +25,7 @@ WF-25 pozwala redaktorowi dodać maskę, której nie wykryła analiza (np. tatua
 
 VitTrack daje miarę pewności (`getTrackingScore`), na której opiera się zasada ostrożności, działa na CPU w czasie zbliżonym do odtwarzania i ma licencję zgodną z NF-23.
 
-## Konsekwencje
+## Skutki
 
 - Wynik zależy od trackera: przy szybkim ruchu albo zasłonięciu maska może zatrzymać się w miejscu. Redaktor widzi to w podglądzie i może dodać kolejną maskę albo zmienić zakres.
 - Model (`object_tracking_vittrack_2023sep.onnx`) jest pobierany razem z pozostałymi przy budowie obrazu (`docs/licencje.md`).

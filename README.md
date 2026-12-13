@@ -38,10 +38,12 @@ Oryginały i dane pośrednie zadań są zapisywane na wolumenie `velum-data` wy�
 
 Zadania Celery trafiają do dwóch kolejek obsługiwanych przez osobne kontenery:
 
-- `processing` (usługa `worker`, najwyżej 3 zadania naraz): analiza materiału i render wyniku;
+- `processing` (usługa `worker`, domyślnie najwyżej 3 zadania naraz): analiza materiału i render wyniku;
 - `maintenance` (usługa `maintenance`): retencja co 30 s i watchdog co 60 s.
 
-Worker zapisuje postęp, przewidywany czas do końca i znak życia (`heartbeat_at`) najwyżej co 2 s. Gdy znak życia zadania w stanie `analiza` lub `eksport` jest starszy niż `VELUM_JOB_STALE_S` (domyślnie 300 s), na przykład po zabiciu workera, watchdog zleca je ponownie. Analiza i render mają osobny limit trzech prób; gdy trzecia próba etapu też zostanie przerwana, zadanie przechodzi w stan `blad`. Błąd samego materiału (np. uszkodzony plik) daje `blad` od razu, bez ponawiania. Każde zlecenie ma numer próby, więc spóźniona wiadomość ze starej próby niczego nie nadpisuje.
+**Pamięć.** Każdy proces workera ładuje własne modele (obraz, Whisper, diaryzacja, ECAPA, kNN-VC). Zadanie z mową zajmuje do ok. 6 GB pamięci (zmierzone na CPU: 4,3–5,8 GB), więc trzy zadania naraz potrzebują ok. 18 GB dla samego workera; serwer referencyjny ma 64 GB. Liczbę zadań naraz ustawia `VELUM_WORKER_CONCURRENCY` (domyślnie 3), a limit pamięci kontenera `VELUM_WORKER_MEMORY` (domyślnie `24g`). Po przekroczeniu limitu jądro zabija proces workera, a nie bazę ani całą maszynę wirtualną Dockera, i zadanie wraca do kolejki. Na komputerze z 8 GB dla Dockera (np. Docker Desktop) ustaw w `.env` `VELUM_WORKER_CONCURRENCY=1` i `VELUM_WORKER_MEMORY=6g`; przy trzech zadaniach na takiej maszynie jądro zabijało workera, a później zawieszała się cała maszyna wirtualna.
+
+Worker zapisuje postęp, przewidywany czas do końca i znak życia (`heartbeat_at`) najwyżej co 2 s. Gdy postęp długo stoi (ładowanie modeli mowy, długi fragment transkrypcji lub zmiany głosu na obciążonym procesorze), osobny wątek odświeża znak życia co 20 s, ale tylko przez `VELUM_JOB_STALE_S` od ostatniego zgłoszenia postępu, więc zawieszone zadanie nadal zostanie ponowione. Gdy znak życia zadania w stanie `analiza` lub `eksport` jest starszy niż `VELUM_JOB_STALE_S` (domyślnie 300 s), na przykład po zabiciu workera, watchdog zleca je ponownie. Analiza i render mają osobny limit trzech prób; gdy trzecia próba etapu też zostanie przerwana, zadanie przechodzi w stan `blad`. Błąd samego materiału (np. uszkodzony plik) daje `blad` od razu, bez ponawiania. Każde zlecenie ma numer próby, więc spóźniona wiadomość ze starej próby niczego nie nadpisuje.
 
 Zadanie czekające w kolejce (`w_kolejce` albo `zatwierdzone`) dłużej niż `VELUM_JOB_REQUEUE_S` (domyślnie 3600 s) dostaje to samo zlecenie jeszcze raz, na wypadek gdyby wiadomość zaginęła w drodze do Redis. Duplikat jest pomijany, więc przy długiej kolejce nic złego się nie dzieje.
 
@@ -76,6 +78,39 @@ Ustawienia analizy (zmienne w `.env`, przekazywane do backendu i workera):
 - `VELUM_DEVICE` (domyślnie `cpu`): `cuda` włącza GPU, o ile onnxruntime je oferuje; w przeciwnym razie analiza idzie na CPU, a w dzienniku pojawia się ostrzeżenie;
 - `VELUM_VISION_STRIDE` (domyślnie 1): analiza co N-tej klatki, a maski w klatkach pomiędzy są interpolowane. Większa wartość przyspiesza analizę na CPU kosztem dokładności przy szybkim ruchu;
 - `VELUM_REPORTER_ACCEPT` i `VELUM_REPORTER_REVIEW` (domyślnie 0,45 i 0,30): progi podobieństwa twarzy do profilu reportera. Twarz powyżej pierwszego progu zostaje odsłonięta, a twarz pomiędzy progami jest zamaskowana i oznaczona do przejrzenia.
+- `VELUM_WHISPER_MODEL` (domyślnie `large-v3-turbo`): model rozpoznawania mowy (faster-whisper);
+- `VELUM_DIARIZATION_THRESHOLD` (domyślnie 0,5): próg grupowania fragmentów mowy w mówców przy diaryzacji;
+- `VELUM_VOICE_METHOD` (domyślnie `knnvc`): zmiana głosu osób postronnych, `knnvc` albo lżejsza na CPU `mcadams`; inna wartość zatrzymuje start z błędem konfiguracji;
+- `VELUM_VOICE_ACCEPT` (domyślnie 0,50): próg podobieństwa głosu do próbki z profilu reportera;
+- `VELUM_ASR_UNSURE` (domyślnie 0,30): słowo osoby postronnej rozpoznane z mniejszą pewnością jest wycinane jako niezrozumiałe.
+
+### Modele mowy
+
+Analiza mowy też korzysta wyłącznie z gotowych modeli, pobieranych przy budowie obrazu do `/opt/velum/models` (bez kont i tokenów, z publicznych adresów):
+
+- Whisper (faster-whisper, domyślnie `large-v3-turbo`, nazwa z `VELUM_WHISPER_MODEL`) rozpoznaje mowę i jej język;
+- segmentacja pyannote 3.0 i wektory mówców WeSpeaker (sherpa-onnx) dzielą nagranie na mówców;
+- ECAPA (SpeechBrain) daje wektory głosu do rozpoznania reportera;
+- kNN-VC (WavLM-Large, HiFi-GAN, `torch.hub` w `/opt/velum/models/torch`) zmienia głos osób postronnych; cechy ośmiu głosów docelowych (LibriSpeech test-clean, CC BY 4.0) są liczone przy pobraniu, a nagrania nie zostają w obrazie.
+
+Obraz ustawia `HF_HUB_OFFLINE=1` i `TORCH_HOME`, więc działający system czyta modele tylko z dysku. Pierwsza budowa pobiera kilka GB (m.in. WavLM-Large ok. 1,2 GB i Whisper), a zmiana kodu aplikacji nie pobiera ich ponownie. Inny model Whispera wbudowuje się zmienną `VELUM_WHISPER_MODEL` w `.env` przed `docker compose build`; ta sama zmienna wybiera model w czasie pracy, więc budowa i uruchomienie muszą mieć ją taką samą. Praca lokalna: `uv run python -m velum_engine.models fetch .models` pobiera modele obrazu i mowy (opcja `--whisper tiny` dla szybszych testów).
+
+### Próbka głosu reportera
+
+Rozpoznanie reportera po głosie wymaga próbki: WAV, MP3 albo M4A, najwyżej 20 MB i 10 min, w której jest co najmniej 30 s mowy (według detekcji mowy). Próbka nie jest zapisywana; system przechowuje tylko zaszyfrowany wektor głosu. Dodaje się ją w polu `voice` (base64) przy zakładaniu profilu albo później przez `PUT /api/reporters/{id}/voice`. Plik MP3 można powiązać tylko z profilem, który ma próbkę głosu. Przykład (polecenia działają w `sh`, `bash` i `zsh`; `base64 < plik | tr -d '\n'` daje jedną linię na Linuksie i macOS):
+
+```bash
+{
+  printf '{"voice": "'
+  base64 < glos.wav | tr -d '\n'
+  printf '"}'
+} > body.json
+curl -k -b cookies.txt -X PUT -H "Origin: https://localhost" -H "Content-Type: application/json" \
+  --data-binary @body.json https://localhost/api/reporters/<id profilu>/voice
+rm body.json
+```
+
+Odpowiedź zawiera `"has_voice": true`. Próbka krótsza niż 30 s mowy daje 422. Przy zakładaniu profilu to samo pole `voice` dodaje się obok `photos` w treści z sekcji „Profile reporterów” poniżej. Napisy i transkrypcję gotowego wyniku (z `[usunięto]` w miejscu wyciętych słów) pobiera `GET /api/jobs/{id}/result/subtitles?format=srt` albo `format=txt`.
 
 ### Profile reporterów
 
@@ -95,9 +130,9 @@ curl -k -b cookies.txt -H "Origin: https://localhost" -H "Content-Type: applicat
 rm body.json
 ```
 
-Treść żądania może mieć najwyżej ok. 70 MB (10 zdjęć po 5 MB). Backend wczytuje ją dopiero po sprawdzeniu sesji i roli administratora.
+Treść żądania może mieć najwyżej ok. 98 MB (10 zdjęć po 5 MB i próbka głosu do 20 MB, wszystko w base64). Backend wczytuje ją dopiero po sprawdzeniu sesji i roli administratora.
 
-Lista profili to `GET /api/reporters`, a usunięcie `DELETE /api/reporters/{id}`. Identyfikatory profili podaje się przy tworzeniu zadania w polu `reporter_ids`; twarz reportera nie jest wtedy maskowana. Plik MP3 można powiązać tylko z profilem, który ma próbkę głosu.
+Lista profili to `GET /api/reporters`, a usunięcie `DELETE /api/reporters/{id}`. Identyfikatory profili podaje się przy tworzeniu zadania w polu `reporter_ids`; twarz reportera nie jest wtedy maskowana. Plik MP3 można powiązać tylko z profilem, który ma próbkę głosu (zob. „Próbka głosu reportera”).
 
 ### Interfejs
 
@@ -111,9 +146,9 @@ Interfejs działa pod https://localhost (Chrome, Edge, Firefox; ekran od 1366 px
 
 ### Podglądy przeglądu
 
-Analiza tworzy podgląd oryginału, a każda seria korekt redaktora (po 3 s bez kolejnych zmian) odświeża podgląd wyniku. Podglądy mają najwyżej 1280 px dłuższego boku (H.264 i AAC), leżą w sejfie zaszyfrowane jak oryginał, podlegają tej samej retencji i nie trafiają do pamięci podręcznej przeglądarki. Dopóki podgląd wyniku się odświeża, odtwarzacz dorysowuje maski na oryginale. Uzasadnienie: `docs/decyzje/0001-podglad-przegladu.md`.
+Analiza tworzy podgląd oryginału, a każda seria korekt redaktora (po 3 s bez kolejnych zmian) odświeża podgląd wyniku. Podglądy mają najwyżej 1280 px dłuższego boku (H.264 i AAC), leżą w sejfie zaszyfrowane jak oryginał, podlegają tej samej retencji i nie trafiają do pamięci podręcznej przeglądarki. Dopóki podgląd wyniku się odświeża, odtwarzacz dorysowuje maski na oryginale. Uzasadnienie: `docs/decyzje/0004-podglad-przegladu.md`.
 
-Ręczną maskę worker śledzi od wskazanej klatki do przodu (VitTrack, `docs/decyzje/0002-sledzenie-recznej-maski.md`). Zadania nie da się zatwierdzić, dopóki śledzenie trwa.
+Ręczną maskę worker śledzi od wskazanej klatki do przodu (VitTrack, `docs/decyzje/0005-sledzenie-recznej-maski.md`). Zadania nie da się zatwierdzić, dopóki śledzenie trwa.
 
 ### Aktualizacja z wersji M1
 

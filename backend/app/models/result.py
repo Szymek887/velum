@@ -25,6 +25,9 @@ class ResultFile(Base):
     video_codec: Mapped[VideoCodec] = mapped_column(pg_enum(VideoCodec, "video_codec"))
     audio_codec: Mapped[AudioCodec | None] = mapped_column(pg_enum(AudioCodec, "audio_codec"))
     size_bytes: Mapped[int] = mapped_column(BigInteger)
+    # Napisy SRT wyniku (względem katalogu danych); obok leży transkrypcja TXT. Brak, gdy
+    # zadanie nie obejmowało mowy.
+    subtitles_path: Mapped[str | None] = mapped_column(String(512))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: clock.utcnow()
     )

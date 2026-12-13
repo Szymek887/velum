@@ -1,5 +1,5 @@
 import io
-import os
+import random
 from dataclasses import replace
 from fractions import Fraction
 
@@ -102,8 +102,11 @@ def test_mp4_without_video_rejected():
 
 
 def test_garbage_rejected_as_unreadable():
+    # Stałe bajty zamiast os.urandom: losowy szum bywa rozpoznawany przez FFmpeg jako format
+    # (np. h263, ok. 1 na 300 prób) i test migał.
+    garbage = random.Random(0).randbytes(1024 * 1024)
     with pytest.raises(MediaRejected) as excinfo:
-        probe(io.BytesIO(os.urandom(1024 * 1024)))
+        probe(io.BytesIO(garbage))
     assert excinfo.value.code == "unreadable"
     whole = _media(frames=50).getvalue()
     with pytest.raises(MediaRejected) as excinfo:
