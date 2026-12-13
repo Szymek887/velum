@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../../../api/client'
 import { mockApi } from '../../../test/mockApi'
-import { STORAGE_PREFIX, uploadFile } from './uploader'
+import { storageKey, uploadFile } from './uploader'
 
 const MiB = 1024 * 1024
 const MEDIA = { container: 'mp4', video_codec: 'h264', duration_s: 10 }
@@ -49,7 +49,7 @@ describe('uploadFile', () => {
       'PUT /api/uploads/u1': () => (failures-- > 0 ? { status: 503, body: { detail: 'x' } } : { body: { received: MiB } }),
       'POST /api/uploads/u1/complete': { body: { media: MEDIA } },
     })
-    const sleep = vi.fn(noSleep)
+    const sleep = vi.fn((_ms: number) => Promise.resolve())
 
     await uploadFile(file(MiB), { sleep })
 
@@ -77,7 +77,7 @@ describe('uploadFile', () => {
   })
 
   it('resumes an interrupted upload of the same file after reload', async () => {
-    window.sessionStorage.setItem(`${STORAGE_PREFIX}${3 * MiB}-1700000000000`, JSON.stringify({ id: 'old' }))
+    window.sessionStorage.setItem(await storageKey(file(3 * MiB)), JSON.stringify({ id: 'old' }))
     const api = mockApi({
       'GET /api/uploads/old': { body: { id: 'old', size: 3 * MiB, received: 2 * MiB, complete: false, media: null } },
       'PUT /api/uploads/old': { body: { received: 3 * MiB } },
@@ -88,6 +88,10 @@ describe('uploadFile', () => {
 
     expect(api.callsTo('POST', '/api/uploads')).toHaveLength(0)
     expect(api.callsTo('PUT', '/api/uploads/old')[0].headers.get('upload-offset')).toBe(String(2 * MiB))
+  })
+
+  it('gives different keys to copies with the same size and date', async () => {
+    expect(await storageKey(file(MiB, 'a.mp4'))).not.toBe(await storageKey(file(MiB, 'b.mp4')))
   })
 
   it('keeps no file name in storage', async () => {

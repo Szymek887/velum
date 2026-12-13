@@ -24,11 +24,14 @@ export interface UploadResult {
 }
 
 /**
- * Klucz wznowienia: rozmiar i data modyfikacji, bez nazwy pliku (może zawierać nazwisko).
+ * Klucz wznowienia: rozmiar, data modyfikacji i skrót SHA-256 nazwy. Sama nazwa nie trafia do
+ * pamięci przeglądarki (może zawierać nazwisko), a skrót odróżnia kopie o tym samym rozmiarze.
  * Wartość to identyfikator wysyłki i rozmiar porcji z serwera.
  */
-function storageKey(file: File): string {
-  return `${STORAGE_PREFIX}${file.size}-${file.lastModified}`
+export async function storageKey(file: File): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(file.name))
+  const hash = Array.from(new Uint8Array(digest).slice(0, 8), (b) => b.toString(16).padStart(2, '0')).join('')
+  return `${STORAGE_PREFIX}${file.size}-${file.lastModified}-${hash}`
 }
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms))
@@ -53,8 +56,8 @@ async function withRetry<T>(action: () => Promise<T>, sleep: (ms: number) => Pro
   }
 }
 
-async function resumeOrCreate(file: File): Promise<{ id: string; received: number; chunk: number | null }> {
-  const saved = window.sessionStorage.getItem(storageKey(file))
+async function resumeOrCreate(file: File, key: string): Promise<{ id: string; received: number; chunk: number | null }> {
+  const saved = window.sessionStorage.getItem(key)
   if (saved) {
     try {
       const { id, chunk } = JSON.parse(saved) as { id: string; chunk?: number }
@@ -63,10 +66,10 @@ async function resumeOrCreate(file: File): Promise<{ id: string; received: numbe
     } catch {
       // Wysyłka wygasła albo należy do innej sesji: zaczynamy od nowa.
     }
-    window.sessionStorage.removeItem(storageKey(file))
+    window.sessionStorage.removeItem(key)
   }
   const created = await uploads.create(file.name, file.size)
-  window.sessionStorage.setItem(storageKey(file), JSON.stringify({ id: created.id, chunk: created.chunk_bytes }))
+  window.sessionStorage.setItem(key, JSON.stringify({ id: created.id, chunk: created.chunk_bytes }))
   return { id: created.id, received: created.received, chunk: created.chunk_bytes }
 }
 
@@ -75,9 +78,9 @@ const DEFAULT_CHUNK = 8 * 1024 * 1024
 export async function uploadFile(file: File, options: UploadOptions = {}): Promise<UploadResult> {
   const { onProgress, signal } = options
   const sleep = options.sleep ?? defaultSleep
-  const key = storageKey(file)
   throwIfAborted(signal)
-  const start = await resumeOrCreate(file)
+  const key = await storageKey(file)
+  const start = await resumeOrCreate(file, key)
   const chunkBytes = start.chunk ?? DEFAULT_CHUNK
   let offset = start.received
   onProgress?.(file.size ? offset / file.size : 0)
