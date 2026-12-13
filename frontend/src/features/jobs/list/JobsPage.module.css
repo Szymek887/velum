@@ -1,0 +1,128 @@
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--sp-3);
+}
+
+.filter {
+  min-width: 220px;
+}
+
+.count {
+  color: var(--c-muted);
+  font-size: var(--fs-sm);
+}
+
+.fileCell {
+  font-weight: 400;
+  color: var(--c-text) !important;
+  background: none !important;
+  white-space: normal !important;
+  font-size: var(--fs-md) !important;
+}
+
+.file {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+}
+
+.icon {
+  margin-top: 2px;
+  flex: none;
+  color: var(--c-muted);
+}
+
+.name {
+  display: block;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.meta {
+  display: block;
+  font-size: var(--fs-sm);
+  color: var(--c-muted);
+}
+
+.status {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-1);
+  min-width: 180px;
+}
+
+.error {
+  font-size: var(--fs-sm);
+  color: var(--c-danger);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.link,
+.primaryLink,
+.newJob {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  min-height: 32px;
+  padding: 0 var(--sp-3);
+  border-radius: var(--radius);
+  font-weight: 600;
+  font-size: var(--fs-sm);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.link {
+  border: 1px solid var(--c-border-strong);
+  color: var(--c-text);
+}
+
+.link:hover {
+  background: var(--c-surface-2);
+}
+
+.primaryLink,
+.newJob {
+  background: var(--c-accent);
+  color: var(--c-on-accent);
+}
+
+.newJob {
+  min-height: var(--control-h);
+  font-size: var(--fs-md);
+  padding: 0 var(--sp-4);
+}
+
+.primaryLink:hover,
+.newJob:hover {
+  background: var(--c-accent-hover);
+}
+
+.size {
+  font-weight: 400;
+  color: var(--c-muted);
+}
+
+.batch td {
+  background: var(--c-accent-soft);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--c-accent);
+}
+
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-3);
+}
