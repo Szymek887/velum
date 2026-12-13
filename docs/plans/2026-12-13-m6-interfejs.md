@@ -359,8 +359,36 @@ Makiety trzech kierunków (A, B, C) na tym samym widoku przeglądu zostały poka
 ### Zmiany względem planu
 
 - Testy backendu leżą płasko w `backend/tests/` (konwencja repozytorium), nie w `backend/tests/api/`.
+- **G6, oznaczenia:** maska wyłączona ma obrys przerywany (na obrazie) i kreskowanie (na osi czasu); element „do sprawdzenia” ma ikonę ostrzeżenia i tekst „do sprawdzenia”, a reporter tekstową etykietę „reporter”. Powód: stan wyłączenia maski jest w przeglądzie ważniejszy niż reporter, a tekst nie zależy od rozróżniania wzorów.
+- **Pliki z planu Task 9** (`MaskOverlay`, `useFrameClock`) powstały. Dodatkowo `analysisModel.ts` (etykiety „Twarz #1”, przedziały, wycięcia dźwięku), `useCorrections.ts` i `manualMask.ts`, żeby logikę testować bez komponentów.
+- **Podgląd wycięć dźwięku** liczy te same przedziały co render M5 (`redacted_spans`): słowa `redacted` każdego mówcy, także reportera, oraz całe wypowiedzi osób postronnych bez słów. Pierwsza wersja pomijała wypowiedzi reportera; błąd wyszedł przy porównaniu z kodem M5 i ma test. Margines `pad_ms` render dodaje sam, podgląd go pomija.
+- **Próbka głosu reportera:** M5 trafiło na `main` w trakcie M6, więc zamiast „flagi do czasu scalenia” jest pełna obsługa: pole przy zakładaniu profilu i dodanie lub wymiana próbki w tabeli profili.
+- **Napisy SRT i transkrypcja TXT (M5):** łącza na liście zadań. Backend podaje w wyniku zadania pole `has_subtitles`, żeby łącze nie prowadziło do 404, gdy wynik nie ma mowy.
+- **CSP:** `script-src 'self'` bez wyjątków, ale `style-src` dopuszcza style wbudowane, bo okna dialogowe Radix (`react-remove-scroll`) wstawiają element `<style>` blokujący przewijanie. Style nie wykonują kodu.
+- **Wspólne komponenty:** przełącznik stron (`Pager`) i pole okresu (`PeriodField`) wydzielone z listy zadań i formularza zadania, użyte też w panelu administratora.
+- **Serwer deweloperski** kieruje `/api` do stosu Dockera (https://localhost) i lokalnie podmienia nagłówek `Origin`, bo backend przyjmuje żądania zmieniające stan tylko z adresu publicznego.
 
-_(dalsze wpisy: zmiany w trakcie implementacji, wyniki weryfikacji)_
+### Weryfikacja
+
+| Co | Wynik |
+|---|---|
+| Testy frontendu (Vitest + Testing Library + axe w jsdom) | 105 testów w 14 plikach, wszystkie przechodzą |
+| Testy w Chromium (Playwright) | 7 testów: logowanie z 2FA, klawiatura (łącze „Przejdź do treści”, skróty odtwarzacza, karty), brak materiału; axe z kontrastem dla listy zadań i przeglądu w motywie jasnym i ciemnym, bez naruszeń |
+| Testy backendu po scaleniu `main` (M5) | 835 przechodzi, 42 pominięte (testy wymagające modeli), `ruff check` i `ruff format --check` bez uwag |
+| Rozmiar odpowiedzi analizy | 19,6 MB JSON dla 30 min materiału (25 kl./s) z 20 ścieżkami obecnymi przez całe nagranie, czyli przypadku skrajnego (test `test_response_size_for_long_material`), poniżej progu 20 MB z ryzyka 3; Caddy kompresuje odpowiedzi JSON (gzip, zstd) |
+| Nagłówki Caddy | `caddy validate` poprawny; na zbudowanej aplikacji sprawdzone CSP, `nosniff`, `no-referrer`, `Cache-Control` (`immutable` dla `/assets`, `no-cache` dla stron), gzip dla JS i przekierowanie ścieżek SPA do `index.html` |
+| Licencje frontendu | wszystkie zależności produkcyjne MIT albo ISC (`docs/licencje.md`) |
+
+### Do sprawdzenia ręcznie przed zamknięciem M6
+
+- Kierunek obrotu masek na nagraniu z telefonu (metadane `rotation` 90 i 270). Geometria i jej testy przyjmują konwencję FFmpeg (obrót przeciwny do ruchu wskazówek zegara); trzeba to potwierdzić na prawdziwym pliku w Chrome.
+- Odtwarzanie H.265 i MOV w Chrome, Edge i Firefoksie (D1).
+- Przegląd z czytnikiem ekranu (NVDA, VoiceOver) i przy powiększeniu 400% (`docs/dostepnosc.md`).
+
+### Uwagi z procesu
+
+- Jeden z wcześniejszych pushy M6 trafił na gałąź z nieprzechodzącym testem: polecenia sprawdzające były połączone `;` zamiast `&&`, więc push nie zależał od wyniku testów. Błąd poprawiono w następnym commicie; od tej pory push idzie w jednym łańcuchu `&&` po lint, testach i budowie, a pełny zestaw testów backendu jest uruchamiany z `pipefail`.
+- Po scaleniu `main` jeden test M6 (render z korektami) wymagał modelu zmiany głosu M5, którego nie ma w środowisku testów. Test sprawdza obraz, więc zadanie w nim obejmuje tylko kategorię Twarze.
 
 ## Do rozważenia później
 
@@ -368,3 +396,6 @@ _(dalsze wpisy: zmiany w trakcie implementacji, wyniki weryfikacji)_
 - Podgląd zmiany głosu przed renderem (krótki render próbny segmentu na żądanie).
 - WebSocket zamiast odpytywania (razem z M8).
 - Wykrywanie aktywnego mówcy (M5, pkt 14) zamiast ręcznego wskazania.
+- Przywrócenie całej wypowiedzi osoby postronnej bez odczytanych słów (M5 wycina ją w całości). Dziś jedyna droga to oznaczenie jej jako wypowiedzi reportera, co wyłącza też zmianę głosu; potrzebna osobna flaga w API.
+- Ramki masek wczytywane oknami czasowymi, jeśli materiały dłuższe niż 30 min z wieloma osobami przekroczą 20 MB odpowiedzi.
+- Większe cele dotykowe elementów osi czasu (WCAG 2.2, 2.5.8).
