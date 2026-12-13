@@ -3,15 +3,19 @@ import { useState } from 'react'
 import { RouterProvider, createBrowserRouter } from 'react-router'
 import { createQueryClient } from './app/queryClient'
 import { routes } from './app/routes'
-import { useTheme } from './app/theme'
+import { ThemeProvider } from './app/theme'
+import { ToastProvider } from './ui/Toast'
 
 export default function App() {
   const [queryClient] = useState(createQueryClient)
   const [router] = useState(() => createBrowserRouter(routes))
-  useTheme()
   return (
-    <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
-    </QueryClientProvider>
+    <ThemeProvider>
+      <QueryClientProvider client={queryClient}>
+        <ToastProvider>
+          <RouterProvider router={router} />
+        </ToastProvider>
+      </QueryClientProvider>
+    </ThemeProvider>
   )
 }
