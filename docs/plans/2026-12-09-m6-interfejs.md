@@ -762,6 +762,22 @@ Gałąź M6 powstała przed scaleniem M5. Po scaleniu `main` z M5 (gałąź `fea
 - **Dziennik audytu:** polskie nazwy działań `result.subtitles_downloaded` i `reporter.voice_set`.
 - **Poprawka po scaleniu:** `PUT /api/reporters/{id}/voice` z M5 zwracał `ReporterOut` bez pól `photo_count` i `created_at`, które M6 dodał jako wymagane (błąd 500); teraz zwraca pełny profil.
 
+### Testy ręczne po integracji (2026-12-13)
+
+Stos z pełnymi modelami, reportaż VOA (2:10, 1080p, MP4 i MP3), klip 20 s z twarzami, cztery role z 2FA.
+
+- **Wszystkie scenariusze M6 i M5 działają:**
+  - analiza, korekty redaktora (wyłączenie twarzy, ręczna maska, wycięcie i przywrócenie słowa) i odświeżenie podglądu (77 s);
+  - zatwierdzenie, render, wynik z napisami SRT i TXT;
+  - odrzucenie MP3 dla reportera bez próbki, sprawdzanie długości próbki (20 s → 422);
+  - rozpoznanie reportera po głosie (głos w podglądzie i wyniku niezmieniony, wycięte słowa jako cisza);
+  - uprawnienia operatora (403), wpisy audytu;
+  - e2e 7/7 (Chromium, NF-09 p95 40 ms).
+- **Poprawka śledzenia ręcznej maski:**
+  - `frame_pts` liczył także pakiety, które dekoder odrzuca (lista edycji MP4, np. po cięciu bez przekodowania). Numery klatek trackera przesuwały się względem analizy, w klipie o 108 klatek.
+  - Skutek: śledzenie od klatki 0 kończyło się błędem, a w innych klatkach tracker zaczynał na złym obrazie.
+  - Teraz pakiety `is_discard` są pomijane. Na klipie IoU z automatyczną ścieżką twarzy wynosi 0,85 (wcześniej 0,19).
+
 ## Do rozważenia później
 
 1. **Audyt axe w wydanym Firefoksie.** Awaria procesu strony dotyczy Firefoksa Nightly z Playwright. Warto sprawdzić widok przeglądu w wydanym Firefoksie (np. rozszerzeniem axe DevTools) i zgłosić błąd do Mozilli z minimalnym przykładem.
@@ -769,3 +785,6 @@ Gałąź M6 powstała przed scaleniem M5. Po scaleniu `main` z M5 (gałąź `fea
 3. **Testy e2e w CI.** Wymagają stosu z modelami i ok. 6 min. Można je uruchamiać nocą albo przed scaleniem na maszynie z GPU.
 4. **Rozmiar paczki interfejsu.** Vite ostrzega o fragmencie powyżej 500 kB. Widoki administratora i przeglądu można ładować dopiero przy wejściu (`React.lazy`).
 5. **Śledzenie ręcznej maski do tyłu.** Teraz redaktor rysuje maskę w pierwszej klatce z obiektem. Jeśli w praktyce będzie to uciążliwe, ten sam mechanizm co przy wydłużaniu zakresu może śledzić nową maskę także do tyłu.
+6. **Rozjeżdżanie się VitTrack.** Na reportażu VOA (bez listy edycji) tracker zsuwa się z twarzy w ok. 1 s, a sam model daje IoU 0,04. Ograniczenie wzrostu ramki nie pomaga, bo ramka głównie się przesuwa. Można dodać przycisk „przerwij śledzenie od tej klatki” albo krótszy domyślny zakres śledzenia.
+7. **Głośność piknięcia.** Piknięcie (`beep_dbfs=-12`) jest ok. 15 dB głośniejsze od mowy w reportażu. Warto obniżyć je do ok. -24 dBFS albo dopasować do głośności mowy wokół wyciętego słowa.
+8. **Liczby jako dokument.** „900 ,000” (liczba wyborców) zostało zamaskowane jako `dokument`. Do sprawdzenia przy strojeniu rozpoznawania danych osobowych w tekście.
