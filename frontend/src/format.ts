@@ -65,3 +65,16 @@ export function plural(n: number, one: string, few: string, many: string): strin
   const lastTwo = n % 100
   return last >= 2 && last <= 4 && (lastTwo < 12 || lastTwo > 14) ? few : many
 }
+
+export const PERIOD_UNITS = [
+  { value: 86400, label: 'dni' },
+  { value: 3600, label: 'godziny' },
+  { value: 60, label: 'minuty' },
+  { value: 1, label: 'sekundy' },
+] as const
+
+/** Największa jednostka, która dzieli okres bez reszty: 7 dni zamiast 604800 s. */
+export function splitPeriod(seconds: number): { amount: number; unit: number } {
+  const unit = PERIOD_UNITS.find((u) => seconds % u.value === 0)?.value ?? 1
+  return { amount: seconds / unit, unit }
+}

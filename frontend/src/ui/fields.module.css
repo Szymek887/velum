@@ -75,3 +75,10 @@
   flex-wrap: wrap;
   gap: var(--sp-2) var(--sp-5);
 }
+
+.period {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--sp-3);
+  margin-bottom: var(--sp-2);
+}

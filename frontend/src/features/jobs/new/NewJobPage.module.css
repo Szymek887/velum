@@ -55,12 +55,6 @@
   font-weight: 600;
 }
 
-.retention {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: var(--sp-3);
-}
-
 .picker {
   display: flex;
   flex-direction: column;

@@ -5,28 +5,15 @@ import { useNavigate } from 'react-router'
 import { ApiError } from '../../../api/client'
 import { jobs, reporters, settings } from '../../../api/endpoints'
 import type { AudioRedaction, Category, JobCreate, Language, MaskStyle } from '../../../api/types'
-import { formatPeriod } from '../../../format'
+import { formatPeriod, splitPeriod } from '../../../format'
 import { AUDIO_REDACTION, CATEGORY, LANGUAGE, MASK_STYLE } from '../../../teksty'
 import { Button } from '../../../ui/Button'
-import { CheckboxField, RadioGroup, SelectField, TextField } from '../../../ui/fields'
+import { CheckboxField, PeriodField, RadioGroup, SelectField } from '../../../ui/fields'
 import { Alert, PageHeader, Panel } from '../../../ui/parts'
 import { useToast } from '../../../ui/Toast'
 import { FilePicker } from './FilePicker'
 import styles from './NewJobPage.module.css'
 import { isAudio, useUploadQueue } from './useUploadQueue'
-
-const UNITS = [
-  { value: 86400, label: 'dni' },
-  { value: 3600, label: 'godziny' },
-  { value: 60, label: 'minuty' },
-  { value: 1, label: 'sekundy' },
-] as const
-
-/** Największa jednostka, która dzieli okres bez reszty: 7 dni zamiast 604800 s. */
-export function splitPeriod(seconds: number): { amount: number; unit: number } {
-  const unit = UNITS.find((u) => seconds % u.value === 0)?.value ?? 1
-  return { amount: seconds / unit, unit }
-}
 
 const ALL_CATEGORIES: Category[] = ['twarze', 'tekst', 'glos']
 
@@ -236,32 +223,13 @@ export default function NewJobPage() {
           />
 
           {retentionValue ? (
-            <fieldset className={styles.fieldset}>
-              <legend className={styles.legend}>Przechowywanie oryginału</legend>
-              <div className={styles.retention}>
-                <TextField
-                  label="Okres"
-                  type="number"
-                  min={1}
-                  inputMode="numeric"
-                  value={retentionValue.amount}
-                  onChange={(e) => setRetention({ amount: e.target.value, unit: retentionValue.unit })}
-                  error={retentionError}
-                />
-                <SelectField
-                  label="Jednostka"
-                  value={retentionValue.unit}
-                  onChange={(e) => setRetention({ amount: retentionValue.amount, unit: Number(e.target.value) })}
-                >
-                  {UNITS.map((u) => (
-                    <option key={u.value} value={u.value}>
-                      {u.label}
-                    </option>
-                  ))}
-                </SelectField>
-              </div>
-              <p className={styles.note}>Po tym czasie od zatwierdzenia lub odrzucenia oryginał zostanie trwale usunięty.</p>
-            </fieldset>
+            <PeriodField
+              legend="Przechowywanie oryginału"
+              value={retentionValue}
+              onChange={setRetention}
+              error={retentionError}
+              note="Po tym czasie od zatwierdzenia lub odrzucenia oryginał zostanie trwale usunięty."
+            />
           ) : null}
         </Panel>
 

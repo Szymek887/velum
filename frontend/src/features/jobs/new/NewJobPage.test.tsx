@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { expectNoAxeViolations } from '../../../test/axe'
 import { mockApi } from '../../../test/mockApi'
 import { renderApp } from '../../../test/renderApp'
-import { splitPeriod } from './NewJobPage'
+import { splitPeriod } from '../../../format'
 
 const VIDEO = { container: 'mp4', video_codec: 'h264', audio_codec: 'aac', width: 1920, height: 1080, duration_s: 250 }
 const AUDIO = { container: 'mp3', video_codec: 'brak', audio_codec: 'mp3', width: null, height: null, duration_s: 90 }

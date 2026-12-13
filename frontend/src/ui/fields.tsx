@@ -1,5 +1,6 @@
 import type { InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from 'react'
 import { forwardRef, useId } from 'react'
+import { PERIOD_UNITS } from '../format'
 import styles from './fields.module.css'
 
 interface FieldText {
@@ -156,6 +157,55 @@ export function RadioGroup<V extends string>({ legend, name, value, options, onC
           )
         })}
       </div>
+    </fieldset>
+  )
+}
+
+export interface PeriodValue {
+  amount: string
+  unit: number
+}
+
+/** Okres czasu: liczba i jednostka (dni, godziny, minuty, sekundy). */
+export function PeriodField({
+  legend,
+  value,
+  onChange,
+  error,
+  note,
+}: {
+  legend: ReactNode
+  value: PeriodValue
+  onChange: (value: PeriodValue) => void
+  error?: string | null
+  note?: ReactNode
+}) {
+  return (
+    <fieldset className={styles.fieldset}>
+      <legend className={styles.label}>{legend}</legend>
+      <div className={styles.period}>
+        <TextField
+          label="Okres"
+          type="number"
+          min={1}
+          inputMode="numeric"
+          value={value.amount}
+          onChange={(e) => onChange({ amount: e.target.value, unit: value.unit })}
+          error={error}
+        />
+        <SelectField
+          label="Jednostka"
+          value={value.unit}
+          onChange={(e) => onChange({ amount: value.amount, unit: Number(e.target.value) })}
+        >
+          {PERIOD_UNITS.map((u) => (
+            <option key={u.value} value={u.value}>
+              {u.label}
+            </option>
+          ))}
+        </SelectField>
+      </div>
+      {note ? <p className={styles.hint}>{note}</p> : null}
     </fieldset>
   )
 }
