@@ -37,14 +37,16 @@ describe('analysisModel', () => {
     expect(labels).toEqual(['Reporter', 'Osoba 1', 'Osoba 2', 'Osoba 1'])
   })
 
-  it('cuts redacted words and wordless guest segments, never the reporter', () => {
+  it('cuts redacted words of any speaker and wordless guest segments, not a wordless reporter', () => {
     const word = { text: 'x', is_pii: true, pii_type: null }
     const cuts = cutSpans([
-      seg({ is_reporter: true, words: [{ ...word, start_ms: 0, end_ms: 500, redacted: true }] }),
+      seg({ is_reporter: true, start_ms: 0, end_ms: 800, words: [{ ...word, start_ms: 100, end_ms: 500, redacted: true }] }),
+      seg({ is_reporter: true, start_ms: 900, end_ms: 1000, words: [] }),
       seg({ start_ms: 1000, end_ms: 3000, words: [{ ...word, start_ms: 1200, end_ms: 1500, redacted: true }, { ...word, start_ms: 1500, end_ms: 1800, redacted: false }] }),
       seg({ start_ms: 4000, end_ms: 4500, words: [] }),
     ])
     expect(cuts).toEqual([
+      { start: 0.1, end: 0.5 },
       { start: 1.2, end: 1.5 },
       { start: 4, end: 4.5 },
     ])

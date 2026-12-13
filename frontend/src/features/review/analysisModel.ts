@@ -60,15 +60,15 @@ export function trackSpans(frames: FrameBox[], fps: number): Span[] {
 }
 
 /**
- * Fragmenty dźwięku, które render wytnie: słowa oznaczone ``redacted`` i całe wypowiedzi
- * osób postronnych bez odczytanych słów (M5). Wypowiedzi reportera nie są wycinane.
+ * Fragmenty dźwięku, które render wytnie (M5, ``redacted_spans``): słowa oznaczone ``redacted``
+ * u każdego mówcy, także reportera, oraz całe wypowiedzi osób postronnych bez odczytanych słów.
+ * Render poszerza wycięcia o margines; podgląd go pomija.
  */
 export function cutSpans(segments: SegmentOut[]): Span[] {
   const spans: Span[] = []
   for (const s of segments) {
-    if (s.is_reporter) continue
     if (s.words.length === 0) {
-      if (s.end_ms > s.start_ms) spans.push({ start: s.start_ms / 1000, end: s.end_ms / 1000 })
+      if (!s.is_reporter && s.end_ms > s.start_ms) spans.push({ start: s.start_ms / 1000, end: s.end_ms / 1000 })
       continue
     }
     for (const w of s.words) {
