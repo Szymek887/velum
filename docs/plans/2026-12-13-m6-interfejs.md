@@ -340,7 +340,27 @@ Zatwierdzone wartości trafiają do `frontend/src/styles/tokens.css` i do sekcji
 
 ## Realizacja
 
-_(uzupełniane w trakcie: decyzje z Task 0, zmiany względem planu, wyniki weryfikacji)_
+### Decyzje z Task 0 (2026-12-13)
+
+Makiety trzech kierunków (A, B, C) na tym samym widoku przeglądu zostały pokazane zespołowi; wybrano kierunek **A „Redakcja”**. Pozostałe decyzje przyjęto zgodnie z propozycjami z tabeli:
+
+| # | Decyzja |
+|---|---|
+| G1 | Kierunek A „Redakcja”: jasne, papierowe tło `#F6F5F1`, powierzchnie białe, tekst `#1C2230`, akcent granatowy `#1F3A68` |
+| G2 | Oba motywy: jasny domyślny i ciemny (paleta z kierunku B) według `prefers-color-scheme` albo przełącznika w górnym pasku |
+| G3 | Akcent granatowy `#1F3A68` (kontrast z białym 11,6:1) |
+| G4 | Zwarta gęstość w listach i tabelach, wygodna w formularzach |
+| G5 | Panel boczny po prawej stronie odtwarzacza, oś czasu pod spodem |
+| G6 | Twarz `#6B4FBB`, tablica `#0E7471`, tekst `#B45309`, ręcznie `#B8326B`, mowa osób postronnych `#475569`; reporter jako obrys przerywany; elementy do sprawdzenia kreskowane |
+| G7 | Krój systemowy (`system-ui`, `Segoe UI`, `Roboto`), cyfry tabelaryczne w czasach; bez czcionek z CDN |
+| G8 | Ikony Lucide (`lucide-react`, licencja ISC) |
+| D1 | Wariant (a): podgląd tylko w przeglądarce, która odtwarza kodek materiału; w pozostałych komunikat z nazwą kodeka. Kopia podglądowa H.264 w „Do rozważenia później” |
+
+### Zmiany względem planu
+
+- Testy backendu leżą płasko w `backend/tests/` (konwencja repozytorium), nie w `backend/tests/api/`.
+
+_(dalsze wpisy: zmiany w trakcie implementacji, wyniki weryfikacji)_
 
 ## Do rozważenia później
 
