@@ -34,6 +34,8 @@ export const ROLE: Record<Role, string> = {
   iod: 'inspektor ochrony danych',
 }
 
+export const ROLES = Object.keys(ROLE) as Role[]
+
 export const CATEGORY: Record<Category, string> = {
   twarze: 'Twarze',
   tekst: 'Tekst',
