@@ -2,6 +2,13 @@
 
 export const UNAUTHORIZED_EVENT = 'velum:unauthorized'
 
+let lastActivity = Date.now()
+
+/** Czas ostatniej odpowiedzi serwera: każde żądanie przedłuża sesję (NF-11). */
+export function lastApiActivity(): number {
+  return lastActivity
+}
+
 export class ApiError extends Error {
   readonly status: number
   /** Cała odpowiedź serwera, np. ``locked_until`` przy blokadzie konta (423). */
@@ -84,6 +91,7 @@ export async function apiFetch<T = unknown>(path: string, options: ApiOptions = 
     if (error instanceof DOMException && error.name === 'AbortError') throw error
     throw new ApiError(0, 'Brak połączenia z serwerem')
   }
+  if (response.status !== 401) lastActivity = Date.now()
   if (response.status === 204) return undefined as T
   const payload = await readJson(response)
   if (!response.ok) {
