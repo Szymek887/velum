@@ -77,6 +77,8 @@ class SegmentOut(BaseModel):
     is_reporter: bool
     start_ms: int
     end_ms: int
+    # Język segmentu (WF-18); ``None`` dla analiz sprzed M5.
+    language: str | None
     words: list[WordOut]
 
 
@@ -171,6 +173,7 @@ def read_review(
             is_reporter=row.is_reporter,
             start_ms=row.start_ms,
             end_ms=row.end_ms,
+            language=row.language,
             words=[
                 WordOut(index=i, **word.__dict__)
                 for i, word in enumerate(analysis_store.segment_words(vault, row))

@@ -108,6 +108,8 @@ class BatchOut(BaseModel):
 class ResultOut(BaseModel):
     filename: str
     size_bytes: int
+    # Napisy SRT i transkrypcja TXT do pobrania (WF-22); brak, gdy zadanie nie obejmowało mowy.
+    has_subtitles: bool = False
 
 
 class JobOut(BaseModel):
@@ -174,7 +176,11 @@ def job_with_result(job: Job, result: ResultFile | None) -> JobOut:
         analyzed_at=job.analyzed_at,
         approved_at=job.approved_at,
         expires_at=job.expires_at,
-        result=ResultOut(filename=result.filename, size_bytes=result.size_bytes)
+        result=ResultOut(
+            filename=result.filename,
+            size_bytes=result.size_bytes,
+            has_subtitles=result.subtitles_path is not None,
+        )
         if result
         else None,
     )

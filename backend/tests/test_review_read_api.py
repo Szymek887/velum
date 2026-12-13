@@ -10,7 +10,7 @@ from app import analysis_store
 from app.models import AuditLog, Job, JobStatus, Role, Track
 from app.vault.service import get_vault
 from tests.factories import log_in, make_job, make_user
-from velum_engine.contract import AnalysisResult, Box, TrackCategory, Word
+from velum_engine.contract import AnalysisResult, Box, Language, TrackCategory, Word
 from velum_engine.contract import SpeechSegment as Segment
 from velum_engine.contract import Track as TrackResult
 from velum_engine.media import probe
@@ -47,6 +47,7 @@ def _result() -> AnalysisResult:
                 0,
                 900,
                 [Word("Jan", 0, 400), Word("Nowak", 400, 900, True, "nazwisko", True)],
+                language=Language.PL,
             )
         ],
     )
@@ -96,6 +97,7 @@ def test_review_lists_tracks_segments_and_media(client, db, operator, redaktor):
     assert {(t["first_frame"], t["last_frame"]) for t in faces} == {(0, 0), (5, 6)}
     plate = next(t for t in body["tracks"] if t["category"] == "tablica")
     assert plate["needs_review"] is True and plate["enabled"] is True
+    assert body["segments"][0]["language"] == "pl"
     words = body["segments"][0]["words"]
     assert [w["text"] for w in words] == ["Jan", "Nowak"]
     assert words[1] == {
