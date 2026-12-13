@@ -252,3 +252,13 @@ def test_clear_cache_empties_memory():
 def test_street_word_in_inflected_forms(street):
     # Whisper zapisuje fleksyjnie: „Ulicę Mickiewicza 15”.
     assert _types([street, "Mickiewicza", "15."]) == [(0, 3, PiiType.ADRES)]
+
+
+def test_person_name_in_capitals():
+    # Listy kandydatów i plakaty: imię i nazwisko wersalikami.
+    assert _types(["ALLAN", "UNT"], Language.EN) == [(0, 2, PiiType.IMIE_NAZWISKO)]
+
+
+def test_single_capitalised_word_is_not_a_name():
+    # Logo albo szyld wersalikami nie staje się imieniem po zamianie na zapis tytułowy.
+    assert _types(["VOA"], Language.EN) == []
