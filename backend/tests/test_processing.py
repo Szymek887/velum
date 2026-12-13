@@ -1,5 +1,7 @@
 import io
+import time
 from datetime import timedelta
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import func, select, update
@@ -153,6 +155,75 @@ def test_superseded_after_last_progress_write_stops_without_saving(db, vault, ow
     assert db.get(Job, job.id).status == JobStatus.ANALIZA
     assert db.scalar(select(func.count()).select_from(Track)) == 0
     assert _audit(db, "job.analyzed") == []
+
+
+def _heartbeat(engine, job_id):
+    with Session(engine) as other:
+        return other.get(Job, job_id).heartbeat_at
+
+
+def test_keepalive_refreshes_heartbeat_while_analysis_reports_nothing(
+    db, vault, owner, _engine, monkeypatch
+):
+    # Np. ładowanie modelu albo długi fragment Whispera: postęp stoi, heartbeat nie.
+    monkeypatch.setattr(processing, "KEEPALIVE_INTERVAL", timedelta(milliseconds=50))
+    job = _job(db, vault, owner, frames=3)
+    seen = []
+
+    class Quiet(NullVideoAnalyzer):
+        def begin(self, info, config):
+            super().begin(info, config)
+            seen.append(_heartbeat(_engine, job.id))
+            time.sleep(0.5)
+            seen.append(_heartbeat(_engine, job.id))
+
+    processing.run_analysis(db, vault, job.id, 1, analyzers=_analyzers(Quiet()))
+
+    assert seen[1] > seen[0]
+    db.expire_all()
+    assert db.get(Job, job.id).status == JobStatus.DO_PRZEGLADU
+
+
+def test_keepalive_stops_when_progress_is_silent_longer_than_stale_limit(
+    db, vault, owner, _engine, monkeypatch
+):
+    # Zawieszona próba nie może być podtrzymywana bez końca: watchdog musi ją ponowić.
+    monkeypatch.setattr(processing, "KEEPALIVE_INTERVAL", timedelta(milliseconds=50))
+    monkeypatch.setattr(processing, "get_settings", lambda: SimpleNamespace(job_stale_s=0))
+    job = _job(db, vault, owner, frames=3)
+    seen = []
+
+    class Hung(NullVideoAnalyzer):
+        def begin(self, info, config):
+            super().begin(info, config)
+            seen.append(_heartbeat(_engine, job.id))
+            time.sleep(0.3)
+            seen.append(_heartbeat(_engine, job.id))
+
+    processing.run_analysis(db, vault, job.id, 1, analyzers=_analyzers(Hung()))
+
+    assert seen[1] == seen[0]
+
+
+def test_keepalive_does_not_touch_superseded_attempt(db, vault, owner, _engine, monkeypatch):
+    monkeypatch.setattr(processing, "KEEPALIVE_INTERVAL", timedelta(milliseconds=50))
+    job = _job(db, vault, owner, frames=3)
+    seen = []
+
+    class Takeover(NullVideoAnalyzer):
+        def begin(self, info, config):
+            super().begin(info, config)
+            with Session(_engine) as other:
+                other.execute(
+                    update(Job).where(Job.id == job.id).values(attempt=2, heartbeat_at=None)
+                )
+                other.commit()
+            time.sleep(0.3)
+            seen.append(_heartbeat(_engine, job.id))
+
+    processing.run_analysis(db, vault, job.id, 1, analyzers=_analyzers(Takeover()))
+
+    assert seen == [None]
 
 
 def test_failure_marks_job_as_error(db, vault, owner, tmp_path):
@@ -342,12 +413,15 @@ def test_deleted_reporter_ignored_in_analysis(db, vault, owner):
     assert recorder.configs[0].reporters == ()
 
 
-def test_default_analyzers_use_vision_detectors():
+def test_default_analyzers_use_vision_and_speech_models():
+    from velum_engine.audio.analyzer import SpeechAnalyzer
     from velum_engine.vision.analyzer import VisionAnalyzer
 
     video, audio = processing.default_analyzers()
-    again, _ = processing.default_analyzers()
+    again_video, again_audio = processing.default_analyzers()
 
     assert isinstance(video, VisionAnalyzer)
-    assert again is video  # modele ładowane raz na proces workera
-    assert isinstance(audio, NullAudioAnalyzer)
+    assert isinstance(audio, SpeechAnalyzer)
+    # Modele ładowane raz na proces workera.
+    assert again_video is video and again_audio is audio
+    assert audio.settings == processing.get_settings().audio_settings()

@@ -18,10 +18,15 @@ PHOTO_FORMATS = ("JPEG", "PNG")
 # Zdjęcie profilu to portret z dużą twarzą: standardowe wejście SCRFD. Przy wejściu dla
 # klatek (1920) mały portret byłby powiększony tak, że twarz przekroczyłaby zakres detektora.
 PHOTO_DET_SIZE = 640
+# Wejście zgrubne dla klatek: InsightFace dopasowuje klatkę do wejścia detektora, także ją
+# powiększając, więc przy samym 1920 duża twarz (zbliżenie w 1080p, średnia twarz w materiale
+# 360p) wychodzi poza największe kotwice SCRFD i ginie. Detekcja idzie na obu rozmiarach,
+# a kandydaci są łączeni przez NMS w SCRFD (InsightFace >= 2.1), zanim powstaną wektory cech.
+COARSE_DET_SIZE = 640
 
 
 @lru_cache(maxsize=4)
-def _analysis(settings: VisionSettings, embeddings: bool, size: int):
+def _analysis(settings: VisionSettings, embeddings: bool, sizes: tuple[int, ...]):
     from insightface.app import FaceAnalysis
 
     modules = ["detection", "recognition"] if embeddings else ["detection"]
@@ -34,7 +39,7 @@ def _analysis(settings: VisionSettings, embeddings: bool, size: int):
     )
     app.prepare(
         ctx_id=0 if device[0].startswith("CUDA") else -1,
-        det_size=(size, size),
+        det_size=[(size, size) for size in sizes],
         det_thresh=settings.face_threshold,
     )
     return app
@@ -50,8 +55,13 @@ class FaceDetector:
         self.embeddings = embeddings
         self.det_size = det_size or settings.face_det_size
 
+    @property
+    def det_sizes(self) -> tuple[int, ...]:
+        """Rozmiary wejścia SCRFD: zadany i zgrubny (gdy zadany jest większy)."""
+        return tuple(sorted({min(self.det_size, COARSE_DET_SIZE), self.det_size}))
+
     def detect(self, bgr: np.ndarray) -> list[Detection]:
-        faces = _analysis(self.settings, self.embeddings, self.det_size).get(bgr)
+        faces = _analysis(self.settings, self.embeddings, self.det_sizes).get(bgr)
         return [
             Detection(
                 *(float(v) for v in face.bbox[:4]),

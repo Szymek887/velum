@@ -4,7 +4,15 @@ from typing import BinaryIO, Protocol
 
 import numpy as np
 
-from velum_engine.contract import JobConfig, MediaInfo, Progress, SpeechSegment, Track
+from velum_engine.contract import (
+    NO_VISUAL,
+    JobConfig,
+    MediaInfo,
+    Progress,
+    SpeechSegment,
+    Track,
+    VisualContext,
+)
 
 
 class VideoAnalyzer(Protocol):
@@ -21,7 +29,12 @@ class VideoAnalyzer(Protocol):
 
 class AudioAnalyzer(Protocol):
     def analyze(
-        self, source: BinaryIO, info: MediaInfo, config: JobConfig, progress: Progress
+        self,
+        source: BinaryIO,
+        info: MediaInfo,
+        config: JobConfig,
+        progress: Progress,
+        visual: VisualContext = NO_VISUAL,
     ) -> list[SpeechSegment]:
         """Analiza mowy całego materiału.
 
@@ -30,6 +43,9 @@ class AudioAnalyzer(Protocol):
         sekund, także gdy wartość się nie zmienia: każde wywołanie odnawia znak życia
         zadania, a zadanie bez znaku życia przez ``VELUM_JOB_STALE_S`` (domyślnie 300 s)
         watchdog uznaje za przerwane i zleca od nowa (NF-19).
+
+        ``visual`` niesie ścieżki z analizy obrazu i czasy klatek; dla materiału bez obrazu
+        albo bez analizy obrazu jest pusty.
         """
         ...
 
@@ -57,7 +73,12 @@ class NullAudioAnalyzer:
         self.calls = 0
 
     def analyze(
-        self, source: BinaryIO, info: MediaInfo, config: JobConfig, progress: Progress
+        self,
+        source: BinaryIO,
+        info: MediaInfo,
+        config: JobConfig,
+        progress: Progress,
+        visual: VisualContext = NO_VISUAL,
     ) -> list[SpeechSegment]:
         self.calls += 1
         return []
