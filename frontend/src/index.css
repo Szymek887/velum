@@ -1,8 +1,835 @@
-:root {
-  font-family: system-ui, sans-serif;
+@import './styles/tokens.css';
+
+/* --- Podstawa ---------------------------------------------------------------------- */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  font-family: var(--font);
+  font-size: 100%;
   line-height: 1.5;
+  color: var(--tusz);
+  background: var(--papier);
+  -webkit-text-size-adjust: 100%;
 }
 
 body {
   margin: 0;
+  min-width: 1366px;
+}
+
+h1,
+h2,
+h3 {
+  font-weight: 600;
+  line-height: 1.25;
+  margin: 0 0 var(--s-4);
+}
+
+h1 {
+  font-size: var(--t-31);
+  letter-spacing: -0.01em;
+}
+
+h2 {
+  font-size: var(--t-25);
+}
+
+h3 {
+  font-size: var(--t-20);
+}
+
+p {
+  margin: 0 0 var(--s-4);
+  max-width: var(--szerokosc-formularza);
+}
+
+a {
+  color: var(--prusy);
+  text-underline-offset: 0.18em;
+}
+
+a:hover {
+  color: var(--prusy-ciemny);
+  text-decoration-thickness: 2px;
+}
+
+:focus-visible {
+  outline: 3px solid var(--prusy);
+  outline-offset: 2px;
+}
+
+/* Na ciemnym Stole fokus w kolorze Sygnału (7,2:1). */
+.on-stol :focus-visible {
+  outline-color: var(--sygnal);
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+.visually-hidden {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.timecode {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+}
+
+.muted {
+  color: var(--tusz-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* --- Układ aplikacji -------------------------------------------------------------- */
+
+.skip-link {
+  position: absolute;
+  left: var(--s-4);
+  top: -100px;
+  z-index: 100;
+  padding: var(--s-2) var(--s-4);
+  background: var(--tusz);
+  color: var(--karta);
+  font-weight: 600;
+}
+
+.skip-link:focus {
+  top: var(--s-2);
+}
+
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: stretch;
+  gap: var(--s-6);
+  height: var(--wysokosc-paska);
+  padding: 0 var(--s-6);
+  background: var(--karta);
+  border-bottom: 1px solid var(--linia);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  color: var(--tusz);
+  text-decoration: none;
+  font-weight: 600;
+  font-size: var(--t-20);
+}
+
+/* Znak: pasek zaczernienia. */
+.brand-mark {
+  display: block;
+  width: 1.75rem;
+  height: 0.75rem;
+  background: var(--tusz);
+}
+
+.topnav {
+  display: flex;
+}
+
+.topnav ul {
+  display: flex;
+  gap: var(--s-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.topnav a {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 100%;
+  padding: 0 var(--s-3);
+  color: var(--tusz);
+  text-decoration: none;
+}
+
+.topnav a:hover {
+  color: var(--prusy);
+}
+
+/* Bieżąca strona: pasek pod odnośnikiem (ten sam znak co maska). */
+.topnav a[aria-current='page'] {
+  font-weight: 600;
+}
+
+.topnav a[aria-current='page']::after {
+  content: '';
+  position: absolute;
+  left: var(--s-3);
+  right: var(--s-3);
+  bottom: 0;
+  height: 4px;
+  background: var(--tusz);
+}
+
+.whoami {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  margin-left: auto;
+}
+
+.whoami-login {
+  font-weight: 600;
+}
+
+.whoami-role {
+  color: var(--tusz-2);
+  font-size: var(--t-14);
+}
+
+.content {
+  padding: var(--s-6);
+  max-width: 1600px;
+}
+
+.content:focus {
+  outline: none;
+}
+
+.page-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--s-5);
+  margin-bottom: var(--s-5);
+}
+
+.page-header h1 {
+  margin: 0;
+}
+
+.page-status,
+.page-message {
+  padding: var(--s-6) 0;
+}
+
+.panel {
+  background: var(--karta);
+  border: 1px solid var(--linia);
+  border-radius: var(--r-panel);
+  padding: var(--s-5);
+}
+
+.panel > h2 {
+  font-size: var(--t-20);
+}
+
+.stack > * + * {
+  margin-top: var(--s-5);
+}
+
+/* --- Przyciski -------------------------------------------------------------------- */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-2);
+  min-height: 2.5rem;
+  padding: 0 var(--s-4);
+  border: 1px solid transparent;
+  border-radius: var(--r-pole);
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.btn[aria-busy='true'] {
+  cursor: progress;
+}
+
+.btn-primary {
+  background: var(--prusy);
+  color: #fff;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: var(--prusy-ciemny);
+}
+
+.btn-secondary {
+  background: var(--karta);
+  border-color: var(--linia-mocna);
+  color: var(--tusz);
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background: var(--prusy-jasny);
+}
+
+.btn-danger {
+  background: var(--blad);
+  color: #fff;
+}
+
+.btn-danger:hover:not(:disabled) {
+  background: #861c16;
+}
+
+.btn-quiet {
+  background: transparent;
+  color: var(--prusy);
+  padding: 0 var(--s-2);
+}
+
+.btn-quiet:hover:not(:disabled) {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+}
+
+.btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-3);
+  align-items: center;
+}
+
+/* --- Pola formularzy -------------------------------------------------------------- */
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+  max-width: var(--szerokosc-formularza);
+}
+
+.field + .field,
+.field + .fieldset,
+.fieldset + .field,
+.fieldset + .fieldset {
+  margin-top: var(--s-5);
+}
+
+.field-label {
+  font-weight: 600;
+}
+
+.field-hint {
+  margin: 0;
+  color: var(--tusz-2);
+  font-size: var(--t-14);
+}
+
+.field-error {
+  margin: 0;
+  color: var(--blad);
+  font-weight: 600;
+  font-size: var(--t-14);
+}
+
+.field-error::before {
+  content: '';
+  display: inline-block;
+  width: 0.75em;
+  height: 0.75em;
+  margin-right: var(--s-2);
+  background: var(--blad);
+  vertical-align: -0.05em;
+}
+
+.input,
+.select select {
+  width: 100%;
+  min-height: 2.5rem;
+  padding: var(--s-2) var(--s-3);
+  background: var(--karta);
+  border: 1px solid var(--linia-mocna);
+  border-radius: var(--r-pole);
+}
+
+.input[aria-invalid='true'],
+.select select[aria-invalid='true'] {
+  border: 2px solid var(--blad);
+}
+
+.input:focus-visible,
+.select select:focus-visible {
+  outline: 3px solid var(--prusy);
+  outline-offset: 0;
+}
+
+.select {
+  position: relative;
+  display: block;
+}
+
+.select select {
+  appearance: none;
+  padding-right: var(--s-6);
+}
+
+.select::after {
+  content: '';
+  position: absolute;
+  right: var(--s-3);
+  top: 50%;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-right: 2px solid var(--tusz);
+  border-bottom: 2px solid var(--tusz);
+  transform: translateY(-70%) rotate(45deg);
+  pointer-events: none;
+}
+
+.fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.fieldset > legend {
+  padding: 0;
+  margin-bottom: var(--s-2);
+}
+
+.radio-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+}
+
+.radio-group-inline {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: var(--s-2) var(--s-5);
+}
+
+.choice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-3);
+}
+
+.choice-label {
+  display: block;
+  cursor: pointer;
+}
+
+.choice-description {
+  margin: 0;
+  color: var(--tusz-2);
+  font-size: var(--t-14);
+}
+
+.checkbox,
+.radio {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 1.375rem;
+  height: 1.375rem;
+  margin-top: 0.0625rem;
+  padding: 0;
+  background: var(--karta);
+  border: 2px solid var(--linia-mocna);
+  cursor: pointer;
+}
+
+.checkbox {
+  border-radius: 3px;
+}
+
+.radio {
+  border-radius: 50%;
+}
+
+.checkbox[data-state='checked'] {
+  background: var(--prusy);
+  border-color: var(--prusy);
+}
+
+/* Zaznaczenie jako pełny blok – ten sam znak co maska. */
+.checkbox-mark {
+  display: block;
+  width: 0.625rem;
+  height: 0.375rem;
+  border-left: 2px solid #fff;
+  border-bottom: 2px solid #fff;
+  transform: translateY(-1px) rotate(-45deg);
+}
+
+.radio[data-state='checked'] {
+  border-color: var(--prusy);
+}
+
+.radio-mark {
+  display: block;
+  width: 0.625rem;
+  height: 0.625rem;
+  border-radius: 50%;
+  background: var(--prusy);
+}
+
+.checkbox:disabled,
+.radio:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+/* --- Okna dialogowe --------------------------------------------------------------- */
+
+.dialog-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: rgb(24 33 46 / 0.55);
+}
+
+.dialog {
+  position: fixed;
+  z-index: 51;
+  top: 50%;
+  left: 50%;
+  width: min(36rem, calc(100vw - 2rem));
+  max-height: calc(100vh - 4rem);
+  overflow: auto;
+  padding: var(--s-6);
+  background: var(--karta);
+  border-radius: var(--r-panel);
+  box-shadow: var(--cien-okna);
+  transform: translate(-50%, -50%);
+}
+
+.dialog-danger {
+  border-top: 6px solid var(--blad);
+}
+
+.dialog[data-state='open'] {
+  animation: dialog-in 160ms ease-out;
+}
+
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, calc(-50% + 8px));
+  }
+}
+
+.dialog-title {
+  font-size: var(--t-25);
+  margin-bottom: var(--s-3);
+}
+
+.dialog-description {
+  color: var(--tusz-2);
+}
+
+.dialog-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--s-3);
+  margin-top: var(--s-6);
+}
+
+/* --- Komunikaty ------------------------------------------------------------------- */
+
+.toast-viewport {
+  position: fixed;
+  right: var(--s-5);
+  bottom: var(--s-5);
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  width: 26rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  outline: none;
+}
+
+.toast {
+  position: relative;
+  display: grid;
+  gap: var(--s-1);
+  padding: var(--s-4) var(--s-6) var(--s-4) var(--s-5);
+  background: var(--tusz);
+  color: var(--karta);
+  border-left: 8px solid var(--kat-glos);
+  border-radius: var(--r-pole);
+  box-shadow: var(--cien-okna);
+}
+
+.toast-success {
+  border-left-color: var(--reporter);
+}
+
+.toast-error {
+  border-left-color: var(--kat-wyciete);
+}
+
+.toast[data-state='open'] {
+  animation: toast-in 160ms ease-out;
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+.toast-title {
+  font-weight: 600;
+}
+
+.toast-description {
+  font-size: var(--t-14);
+  color: var(--stol-tekst);
+}
+
+.toast-close {
+  position: absolute;
+  top: var(--s-2);
+  right: var(--s-2);
+  width: 2rem;
+  height: 2rem;
+  border: 0;
+  background: transparent;
+  color: var(--karta);
+  font-size: var(--t-20);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.toast-action {
+  justify-self: start;
+  margin-top: var(--s-2);
+  padding: var(--s-1) var(--s-3);
+  border: 1px solid var(--stol-tekst);
+  border-radius: var(--r-pole);
+  background: transparent;
+  color: var(--karta);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.toast-action:hover {
+  background: var(--stol-2);
+}
+
+.toast :focus-visible {
+  outline-color: var(--sygnal);
+}
+
+.alert {
+  padding: var(--s-3) var(--s-4);
+  border-left: 6px solid var(--blad);
+  background: var(--blad-tlo);
+  color: var(--blad);
+  font-weight: 600;
+  max-width: var(--szerokosc-formularza);
+}
+
+.alert p {
+  margin: 0;
+}
+
+.notice {
+  padding: var(--s-3) var(--s-4);
+  border-left: 6px solid var(--prusy);
+  background: var(--prusy-jasny);
+  max-width: var(--szerokosc-formularza);
+}
+
+.notice p:last-child {
+  margin-bottom: 0;
+}
+
+/* --- Postęp i stany --------------------------------------------------------------- */
+
+.progress {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  min-width: 12rem;
+}
+
+.progress-track {
+  position: relative;
+  flex: 1;
+  height: 0.5rem;
+  overflow: hidden;
+  background: var(--linia);
+}
+
+.progress-fill {
+  width: 100%;
+  height: 100%;
+  background: var(--prusy);
+  transition: transform 300ms ease-out;
+}
+
+.progress-fill[data-indeterminate] {
+  width: 30%;
+  animation: progress-wait 1.4s ease-in-out infinite;
+}
+
+@keyframes progress-wait {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(340%);
+  }
+}
+
+.progress-text {
+  min-width: 3.5rem;
+  color: var(--tusz-2);
+  font-size: var(--t-14);
+  font-variant-numeric: tabular-nums;
+}
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.status-mark {
+  display: inline-block;
+  width: 0.75rem;
+  height: 0.75rem;
+  border: 2px solid currentColor;
+}
+
+.status-wait {
+  color: var(--tusz-2);
+}
+
+.status-work {
+  color: var(--prusy);
+}
+
+.status-work .status-mark {
+  background: linear-gradient(90deg, currentColor 50%, transparent 50%);
+}
+
+/* Do przeglądu: pełny blok Sygnału – czeka na decyzję redaktora. */
+.status-action {
+  color: var(--tusz);
+}
+
+.status-action .status-mark {
+  width: 1.25rem;
+  background: var(--sygnal);
+  border-color: var(--tusz);
+}
+
+.status-done {
+  color: var(--sukces);
+}
+
+.status-done .status-mark {
+  background: currentColor;
+}
+
+.status-stop {
+  color: var(--blad);
+}
+
+.status-stop .status-mark {
+  border-radius: 50%;
+}
+
+/* --- Tabele ----------------------------------------------------------------------- */
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--karta);
+  border: 1px solid var(--linia);
+}
+
+.table caption {
+  text-align: left;
+  font-weight: 600;
+  padding-bottom: var(--s-2);
+}
+
+.table th,
+.table td {
+  padding: var(--s-3) var(--s-4);
+  text-align: left;
+  vertical-align: middle;
+  border-bottom: 1px solid var(--linia);
+}
+
+.table thead th {
+  font-size: var(--t-14);
+  color: var(--tusz-2);
+  font-weight: 600;
+  background: var(--papier);
+}
+
+.table td.num,
+.table th.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- Puste listy i stronicowanie (zadania, dziennik, profile) ------------------------- */
+
+.empty {
+  padding: var(--s-6);
+  background: var(--karta);
+  border: 1px dashed var(--linia-mocna);
+  border-radius: var(--r-panel);
+}
+
+.empty p {
+  margin-bottom: var(--s-2);
+}
+
+.pager {
+  display: flex;
+  gap: var(--s-5);
+  align-items: center;
+  margin-top: var(--s-5);
 }

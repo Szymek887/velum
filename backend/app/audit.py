@@ -29,6 +29,8 @@ class Action(StrEnum):
     JOB_FAILED = "job.failed"
     JOB_APPROVED = "job.approved"
     JOB_REJECTED = "job.rejected"
+    JOB_REVIEW_OPENED = "job.review_opened"
+    JOB_CORRECTED = "job.corrected"
     JOB_EXPORTED = "job.exported"
     RESULT_DOWNLOADED = "result.downloaded"
     RESULT_SUBTITLES_DOWNLOADED = "result.subtitles_downloaded"

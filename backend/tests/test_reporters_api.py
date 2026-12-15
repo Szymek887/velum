@@ -148,7 +148,15 @@ def test_operator_lists_profiles(client, db, admin):
     response = client.get("/api/reporters")
 
     assert response.status_code == 200
-    assert response.json() == [{"id": created["id"], "name": "Anna Reporterka", "has_voice": False}]
+    assert response.json() == [
+        {
+            "id": created["id"],
+            "name": "Anna Reporterka",
+            "has_voice": False,
+            "photo_count": 3,
+            "created_at": created["created_at"],
+        }
+    ]
 
 
 def test_delete_profile(client, db, admin):
@@ -375,7 +383,13 @@ def test_put_voice_sets_and_replaces_sample(client, db, admin):
     second = client.put(f"/api/reporters/{profile_id}/voice", json={"voice": _b64(_wav(3.0))})
 
     assert first.status_code == 200, first.text
-    assert first.json() == {"id": profile_id, "name": "Anna Reporterka", "has_voice": True}
+    assert first.json() == {
+        "id": profile_id,
+        "name": "Anna Reporterka",
+        "has_voice": True,
+        "photo_count": 3,
+        "created_at": first.json()["created_at"],
+    }
     assert second.status_code == 200
     db.expire_all()
     assert db.get(ReporterProfile, profile_id).voice_enc != before

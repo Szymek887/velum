@@ -13,6 +13,7 @@ Wersje pochodzą z `uv.lock`, a licencje bibliotek z metadanych pakietów. Licen
 | PP-OCRv6 (detekcja i rozpoznawanie tekstu), klasyfikator kierunku PP-OCR | tekst w kadrze | PaddleOCR, w pakiecie `rapidocr` | Apache-2.0 | bez ograniczeń |
 | `pl_core_news_sm` 3.8.0 | imiona i nazwiska w tekście polskim | spaCy | GPL-3.0 | ok przy dostarczeniu kodu systemu na GPL albo wymiana modelu |
 | `en_core_web_sm` 3.8.0 | imiona i nazwiska w tekście angielskim | spaCy | MIT | bez ograniczeń |
+| VitTrack (`object_tracking_vittrack_2023sep.onnx`) | śledzenie ręcznej maski redaktora | OpenCV Zoo | Apache-2.0 | bez ograniczeń |
 | Whisper (`tiny` w testach, `large-v3-turbo` domyślnie), wagi przekonwertowane do CTranslate2 | transkrypcja mowy | OpenAI, pobierane przez `faster-whisper` z Hugging Face | MIT | bez ograniczeń |
 | Segmentacja mówców pyannote 3.0 (`sherpa-onnx-pyannote-segmentation-3-0`) | diaryzacja | wydanie `speaker-segmentation-models` projektu sherpa-onnx | MIT | bez ograniczeń |
 | WeSpeaker ResNet34 VoxCeleb (`wespeaker_en_voxceleb_resnet34_LM.onnx`) | wektory mówców w diaryzacji | wydanie `speaker-recongition-models` projektu sherpa-onnx | kod WeSpeaker: Apache-2.0; **licencję wag z karty modelu sprawdzić przy wdrożeniu** (model wytrenowany na VoxCeleb) | do sprawdzenia warunków wag i zbioru VoxCeleb |
@@ -81,6 +82,16 @@ Biblioteki ciągnięte pośrednio przez pakiety mowy. Nowych licencji GPL i AGPL
 | `cryptography` | Apache-2.0 lub BSD-3-Clause | |
 | `psycopg` | LGPL-3.0 | używany jako biblioteka, bez zmian |
 | `tzdata` | Apache-2.0 | |
+
+## Biblioteki interfejsu (`frontend`)
+
+| Paczka | Licencja | Uwagi |
+|---|---|---|
+| `react`, `react-dom`, `react-router`, `@tanstack/react-query`, `@radix-ui/react-*`, `qrcode` | MIT | w paczce wynikowej |
+| `@fontsource/atkinson-hyperlegible-next`, `@fontsource/atkinson-hyperlegible-mono` | OFL-1.1 | kroje Braille Institute, w paczce wynikowej |
+| `vite`, `vitest`, `oxlint`, `typescript`, `jsdom`, `msw`, `vitest-axe`, `@testing-library/*`, `otplib` | MIT | tylko do budowania i testów |
+| `@playwright/test` | Apache-2.0 | tylko testy |
+| `@axe-core/playwright` (z `axe-core`) | MPL-2.0 | tylko testy, bez zmian w kodzie |
 
 ## Usługi w kontenerach
 

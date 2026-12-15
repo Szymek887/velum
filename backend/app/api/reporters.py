@@ -116,11 +116,12 @@ class ReporterOut(BaseModel):
     id: int
     name: str
     has_voice: bool
+    photo_count: int
+    created_at: datetime
 
 
 class ReporterCreated(ReporterOut):
-    photo_count: int
-    created_at: datetime
+    pass
 
 
 def _unprocessable(detail: str) -> HTTPException:
@@ -338,13 +339,28 @@ def _set_voice(
     reporters.set_voice(db, get_key_provider(), profile, vector)
     _audit_voice(db, request, admin, profile.id, speech_s)
     db.commit()
-    return ReporterOut(id=profile.id, name=profile.name, has_voice=True)
+    return ReporterOut(
+        id=profile.id,
+        name=profile.name,
+        has_voice=True,
+        photo_count=profile.photo_count,
+        created_at=profile.created_at,
+    )
 
 
 @router.get("")
 def list_reporters(_user: Anyone, db: DbSession) -> list[ReporterOut]:
     rows = db.scalars(select(ReporterProfile).order_by(ReporterProfile.name, ReporterProfile.id))
-    return [ReporterOut(id=p.id, name=p.name, has_voice=p.voice_enc is not None) for p in rows]
+    return [
+        ReporterOut(
+            id=p.id,
+            name=p.name,
+            has_voice=p.voice_enc is not None,
+            photo_count=p.photo_count,
+            created_at=p.created_at,
+        )
+        for p in rows
+    ]
 
 
 @router.delete("/{profile_id}", status_code=status.HTTP_204_NO_CONTENT)

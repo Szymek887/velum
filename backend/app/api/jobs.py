@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app import audit, jobs, processing
+from app import audit, jobs, processing, review
 from app.audit import Action
 from app.config import get_settings
 from app.db import get_db
@@ -108,6 +108,8 @@ class BatchOut(BaseModel):
 class ResultOut(BaseModel):
     filename: str
     size_bytes: int
+    # Napisy SRT i transkrypcja TXT do pobrania (WF-22); brak, gdy zadanie nie obejmowało mowy.
+    has_subtitles: bool = False
 
 
 class JobOut(BaseModel):
@@ -174,7 +176,11 @@ def job_with_result(job: Job, result: ResultFile | None) -> JobOut:
         analyzed_at=job.analyzed_at,
         approved_at=job.approved_at,
         expires_at=job.expires_at,
-        result=ResultOut(filename=result.filename, size_bytes=result.size_bytes)
+        result=ResultOut(
+            filename=result.filename,
+            size_bytes=result.size_bytes,
+            has_subtitles=result.subtitles_path is not None,
+        )
         if result
         else None,
     )
@@ -334,14 +340,14 @@ def list_jobs(
     db: DbSession,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
-    job_status: Annotated[JobStatus | None, Query(alias="status")] = None,
+    job_status: Annotated[list[JobStatus] | None, Query(alias="status")] = None,
     batch_id: uuid.UUID | None = None,
 ) -> dict[str, Any]:
     query = select(Job)
     if user.role == Role.OPERATOR:
         query = query.where(Job.owner_id == user.id)
-    if job_status is not None:
-        query = query.where(Job.status == job_status)
+    if job_status:
+        query = query.where(Job.status.in_(job_status))
     if batch_id is not None:
         query = query.where(Job.batch_id == batch_id)
     total = db.scalar(select(func.count()).select_from(query.subquery()))
@@ -377,6 +383,10 @@ def _review(db: Session, job_id: uuid.UUID, user: User, request: Request, approv
     job = _locked_job(db, job_id)
     try:
         if approve:
+            # Ręczna maska w trakcie śledzenia nie ma jeszcze pełnego zakresu (WF-25).
+            if review.tracking_pending(db, job.id):
+                db.rollback()
+                raise HTTPException(status.HTTP_409_CONFLICT, review.TRACKING_PENDING)
             jobs.approve(job)
             # Nowy numer próby unieważnia ewentualne starsze zlecenia renderu, a render
             # zaczyna od pierwszej próby swojego etapu.

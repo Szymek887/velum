@@ -23,3 +23,31 @@ def test_reporter_limit_fits_largest_profile():
 def test_other_limit_fits_upload_chunk():
     chunk = Settings.model_fields["upload_chunk_bytes"].default
     assert _limits()["other"] >= chunk
+
+
+def _headers() -> dict[str, str]:
+    text = CADDYFILE.read_text()
+    block = re.search(r"header \{(.*?)\n\t\}", text, re.S)
+    assert block, "Brak bloku header w Caddyfile"
+    found = re.findall(r'^\s*(-?[\w-]+)\s*(?:"([^"]*)")?\s*$', block.group(1), re.M)
+    return {name: value for name, value in found}
+
+
+def test_caddy_sets_security_headers():
+    headers = _headers()
+
+    assert headers["Strict-Transport-Security"].startswith("max-age=")
+    assert headers["X-Content-Type-Options"] == "nosniff"
+    assert headers["Referrer-Policy"] == "no-referrer"
+    assert "camera=()" in headers["Permissions-Policy"]
+    csp = headers["Content-Security-Policy"]
+    for directive in (
+        "default-src 'self'",
+        "script-src 'self'",
+        "object-src 'none'",
+        "frame-ancestors 'none'",
+        "base-uri 'none'",
+        "form-action 'self'",
+    ):
+        assert directive in csp
+    assert "unsafe-eval" not in csp and "-Server" in headers

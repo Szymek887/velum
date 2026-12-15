@@ -1,0 +1,214 @@
+/* Panel administratora i dziennik audytu: formularze nad tabelami, bez ozdobników. */
+
+.page-intro {
+  margin: calc(-1 * var(--s-3)) 0 var(--s-5);
+  color: var(--tusz-2);
+}
+
+.admin-form {
+  margin-bottom: var(--s-6);
+}
+
+.admin-form h2 {
+  margin-bottom: var(--s-4);
+  font-size: var(--t-20);
+}
+
+.admin-form .alert {
+  margin: var(--s-4) 0;
+}
+
+.inline-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--s-3) var(--s-5);
+}
+
+.inline-form .field {
+  margin: 0;
+}
+
+
+.account-login {
+  font-weight: 600;
+}
+
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-1) var(--s-2);
+}
+
+/* Hasło tymczasowe: krojem stałej szerokości na Papierze, żeby dało się je przepisać. */
+.secret {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-3);
+  margin: var(--s-4) 0 var(--s-3);
+}
+
+.secret-value {
+  padding: var(--s-2) var(--s-3);
+  border: 1px solid var(--linia-mocna);
+  border-radius: var(--r-pole);
+  background: var(--papier);
+  font-family: var(--font-mono);
+  font-size: var(--t-20);
+  letter-spacing: 0.04em;
+  user-select: all;
+}
+
+.secret-warning {
+  margin: 0;
+  padding-left: var(--s-3);
+  border-left: 4px solid var(--uwaga);
+  color: var(--uwaga);
+  font-weight: 600;
+}
+
+/* --- Retencja --------------------------------------------------------------- */
+
+.retention-panel {
+  max-width: 44rem;
+}
+
+.retention-panel form,
+.admin-form form:not(.inline-form) {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: var(--s-5);
+}
+
+.admin-form form .field {
+  margin: 0;
+}
+
+.retention-intro {
+  margin-top: 0;
+}
+
+.retention-range {
+  margin-bottom: var(--s-5);
+  font-weight: 600;
+}
+
+.duration {
+  display: flex;
+  gap: var(--s-2);
+}
+
+.duration input {
+  width: 8rem;
+}
+
+.duration .select select {
+  min-width: 9rem;
+}
+
+/* --- Reporterzy ------------------------------------------------------------- */
+
+.file-input {
+  font: inherit;
+}
+
+.file-input::file-selector-button {
+  margin-right: var(--s-3);
+  padding: var(--s-2) var(--s-4);
+  border: 1px solid var(--tusz);
+  border-radius: var(--r-pole);
+  background: var(--karta);
+  color: var(--tusz);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.thumbnails {
+  align-self: stretch;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+  gap: var(--s-3);
+  margin: var(--s-4) 0;
+  padding: 0;
+  list-style: none;
+}
+
+.thumbnail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+  padding: var(--s-2);
+  border: 1px solid var(--linia);
+  border-radius: var(--r-pole);
+  background: var(--papier);
+}
+
+.thumbnail.has-error {
+  border: 2px solid var(--blad);
+}
+
+.thumbnail img {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  background: var(--stol);
+}
+
+.thumbnail .field-error {
+  margin: 0;
+  font-size: var(--t-14);
+}
+
+/* --- Dziennik audytu --------------------------------------------------------- */
+
+.audit-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--s-3) var(--s-5);
+  margin-bottom: var(--s-5);
+}
+
+.audit-filters .field {
+  margin: 0;
+}
+
+.audit-filter-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--s-4);
+}
+
+.audit-count {
+  margin: 0 0 var(--s-2);
+  font-size: var(--t-14);
+}
+
+.audit-table td {
+  vertical-align: top;
+  font-size: var(--t-14);
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
+.mono {
+  font-family: var(--font-mono);
+}
+
+.details {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+/* Próbka głosu w oknie profilu: pole nad przyciskami okna. */
+.voice-form .field {
+  margin-bottom: var(--s-4);
+}

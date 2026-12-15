@@ -1,8 +1,25 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { createBrowserRouter, RouterProvider } from 'react-router'
+import { AuthProvider } from './auth/AuthProvider'
+import { ToastProvider } from './components/Toast'
+import { routes } from './routes'
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: { retry: 1, refetchOnWindowFocus: false },
+  },
+})
+
+const router = createBrowserRouter(routes)
+
 export default function App() {
   return (
-    <main>
-      <h1>Velum</h1>
-      <p>System anonimizacji materiałów wideo i audio</p>
-    </main>
+    <QueryClientProvider client={queryClient}>
+      <ToastProvider>
+        <AuthProvider>
+          <RouterProvider router={router} />
+        </AuthProvider>
+      </ToastProvider>
+    </QueryClientProvider>
   )
 }

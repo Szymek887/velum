@@ -25,18 +25,59 @@ def purge(db: Session, job_id: uuid.UUID) -> None:
     db.execute(delete(SpeechSegment).where(SpeechSegment.job_id == job_id))
 
 
+def _seal_boxes(vault: Vault, job_id: uuid.UUID, boxes: list[contract.Box]) -> bytes:
+    frames = [[b.frame, b.x, b.y, b.w, b.h] for b in boxes]
+    return vault.seal(job_id, FRAMES_CONTEXT, json.dumps(frames).encode())
+
+
+def _frame_range(boxes: list[contract.Box]) -> tuple[int | None, int | None]:
+    if not boxes:
+        return None, None
+    frames = [b.frame for b in boxes]
+    return min(frames), max(frames)
+
+
+def track_boxes(vault: Vault, row: Track) -> list[contract.Box]:
+    """Ramki ścieżki w kolejności klatek."""
+    values = json.loads(vault.unseal(row.job_id, FRAMES_CONTEXT, row.frames_enc))
+    return sorted((contract.Box(*v) for v in values), key=lambda b: b.frame)
+
+
+def replace_boxes(db: Session, vault: Vault, row: Track, boxes: list[contract.Box]) -> None:
+    """Zapisuje nowe ramki ścieżki (korekta redaktora) razem z jej zakresem klatek."""
+    boxes = sorted(boxes, key=lambda b: b.frame)
+    row.frames_enc = _seal_boxes(vault, row.job_id, boxes)
+    row.first_frame, row.last_frame = _frame_range(boxes)
+    db.flush()
+
+
+def segment_words(vault: Vault, row: SpeechSegment) -> list[contract.Word]:
+    values = json.loads(vault.unseal(row.job_id, WORDS_CONTEXT, row.words_enc))
+    return [contract.Word(**value) for value in values]
+
+
+def replace_words(
+    db: Session, vault: Vault, row: SpeechSegment, words: list[contract.Word]
+) -> None:
+    payload = json.dumps([asdict(word) for word in words]).encode()
+    row.words_enc = vault.seal(row.job_id, WORDS_CONTEXT, payload)
+    db.flush()
+
+
 def save_result(
     db: Session, vault: Vault, job_id: uuid.UUID, result: contract.AnalysisResult
 ) -> None:
     """Zastępuje wyniki zadania nowymi (ponowna analiza nie dubluje wierszy)."""
     purge(db, job_id)
     for track in result.tracks:
-        frames = [[b.frame, b.x, b.y, b.w, b.h] for b in track.boxes]
+        first, last = _frame_range(track.boxes)
         db.add(
             Track(
                 job_id=job_id,
                 category=track.category,
-                frames_enc=vault.seal(job_id, FRAMES_CONTEXT, json.dumps(frames).encode()),
+                frames_enc=_seal_boxes(vault, job_id, track.boxes),
+                first_frame=first,
+                last_frame=last,
                 confidence=track.confidence,
                 is_reporter=track.is_reporter,
                 needs_review=track.needs_review,
@@ -90,10 +131,7 @@ def load_segments(db: Session, vault: Vault, job_id: uuid.UUID) -> list[contract
             start_ms=row.start_ms,
             end_ms=row.end_ms,
             language=row.language,
-            words=[
-                contract.Word(**word)
-                for word in json.loads(vault.unseal(job_id, WORDS_CONTEXT, row.words_enc))
-            ],
+            words=segment_words(vault, row),
         )
         for row in rows
     ]

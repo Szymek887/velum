@@ -129,3 +129,23 @@ def client(db, store):
     application.dependency_overrides[get_session_store] = lambda: store
     with TestClient(application, base_url="https://testserver") as test_client:
         yield test_client
+
+
+class _SilentVoiceConverter:
+    def convert(self, mono16k, speaker):
+        import numpy as np
+
+        return np.zeros_like(mono16k)
+
+
+@pytest.fixture(autouse=True)
+def silent_voice(monkeypatch):
+    """Render i podgląd wyniku zmieniają głos osób postronnych (M5), a testy nie mają modeli
+    kNN-VC: domyślny konwerter to atrapa zwracająca ciszę. Test może podać własny (argument
+    ``voice`` renderu albo ``monkeypatch``)."""
+    import app.previews
+    import app.processing
+
+    stub = lambda settings: _SilentVoiceConverter()  # noqa: E731
+    monkeypatch.setattr(app.previews, "make_converter", stub)
+    monkeypatch.setattr(app.processing, "make_converter", stub)

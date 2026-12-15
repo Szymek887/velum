@@ -3,7 +3,7 @@
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
-from app.api import audit, auth, jobs, reporters, settings, uploads, users
+from app.api import audit, auth, jobs, reporters, review, settings, uploads, users
 from app.config import get_settings
 from app.health import check_database, check_redis
 from app.security.origin import OriginCheckMiddleware
@@ -48,6 +48,7 @@ def create_app() -> FastAPI:
     app.include_router(uploads.router)
     app.include_router(jobs.router)
     app.include_router(reporters.router)
+    app.include_router(review.router)
 
     return app
 

@@ -1,0 +1,712 @@
+/* Widok przeglądu (szkic B): odtwarzacz i oś czasu na Stole, obiekty i transkrypcja obok. */
+
+.review-header {
+  margin-bottom: var(--s-5);
+}
+
+.review-header h1 {
+  margin-bottom: var(--s-2);
+  font-size: var(--t-25);
+  overflow-wrap: anywhere;
+}
+
+.review-meta {
+  display: flex;
+  gap: var(--s-4);
+  align-items: center;
+  margin: 0;
+  color: var(--tusz-2);
+}
+
+.review-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(22rem, 30rem);
+  gap: var(--s-5);
+  align-items: start;
+}
+
+.review-main,
+.review-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-5);
+  min-width: 0;
+}
+
+/* --- Odtwarzacz ------------------------------------------------------------------- */
+
+.player {
+  user-select: none;
+  background: var(--stol);
+  color: var(--stol-tekst);
+  border-radius: var(--r-panel);
+  overflow: hidden;
+}
+
+.player:focus-visible {
+  outline: 3px solid var(--prusy);
+  outline-offset: 2px;
+}
+
+.player-stage {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  background: #000;
+}
+
+.player-video,
+.overlay,
+.draw-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.player-video {
+  object-fit: contain;
+}
+
+.overlay {
+  pointer-events: none;
+}
+
+.player-wait,
+.player-audio {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  max-width: none;
+  padding: var(--s-6);
+  text-align: center;
+  color: var(--stol-tekst);
+}
+
+.player-note {
+  margin: 0;
+  max-width: none;
+  padding: var(--s-2) var(--s-4);
+  background: var(--stol-2);
+  border-left: 6px solid var(--sygnal);
+  font-size: var(--t-14);
+}
+
+.player-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: var(--s-3) var(--s-4);
+}
+
+.player-button {
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  padding: 0;
+  border: 1px solid #6b7685;
+  border-radius: var(--r-pole);
+  background: transparent;
+  color: var(--stol-tekst);
+  font-size: var(--t-14);
+  cursor: pointer;
+}
+
+.player-button:hover:not(:disabled) {
+  background: var(--stol-2);
+}
+
+.player-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.player-time {
+  margin-left: var(--s-3);
+  font-size: var(--t-16);
+}
+
+.player-duration {
+  color: var(--kat-glos);
+}
+
+.player-frame {
+  margin-left: var(--s-3);
+  color: var(--kat-glos);
+  font-family: var(--font-mono);
+  font-size: var(--t-14);
+}
+
+.mode-toggle {
+  display: inline-flex;
+  margin-left: auto;
+  border: 1px solid #6b7685;
+  border-radius: var(--r-pole);
+  overflow: hidden;
+}
+
+.mode-item {
+  min-height: 2.5rem;
+  padding: 0 var(--s-4);
+  border: 0;
+  background: transparent;
+  color: var(--stol-tekst);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mode-item + .mode-item {
+  border-left: 1px solid #6b7685;
+}
+
+/* Wybrany widok: pełny blok Sygnału z Tuszem – jak maska. */
+.mode-item[data-state='on'] {
+  background: var(--sygnal);
+  color: var(--tusz);
+}
+
+.mode-item:focus-visible {
+  outline-offset: -3px;
+}
+
+/* --- Oś czasu -------------------------------------------------------------------- */
+
+.timeline {
+  padding: var(--s-4);
+  background: var(--stol);
+  color: var(--stol-tekst);
+  border-radius: var(--r-panel);
+}
+
+.timeline-title {
+  margin-bottom: var(--s-3);
+  font-size: var(--t-16);
+}
+
+.timeline-grid {
+  display: grid;
+  grid-template-columns: 8.5rem minmax(0, 1fr);
+  gap: var(--s-3);
+}
+
+.timeline-labels {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--t-14);
+}
+
+.timeline-labels li {
+  display: flex;
+  align-items: center;
+  height: 1.75rem;
+}
+
+.timeline-labels li + li,
+.timeline-lane + .timeline-lane {
+  margin-top: var(--s-1);
+}
+
+.timeline-track {
+  position: relative;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.timeline-track:focus-visible {
+  outline: 3px solid var(--sygnal);
+  outline-offset: 4px;
+}
+
+.timeline-lane {
+  position: relative;
+  height: 1.75rem;
+  background: var(--stol-2);
+}
+
+.timeline-block {
+  position: absolute;
+  top: 0.25rem;
+  bottom: 0.25rem;
+  background: var(--lane-color);
+}
+
+.timeline-block.is-off {
+  background: transparent;
+  border: 2px dashed var(--lane-color);
+}
+
+.timeline-block.is-reporter {
+  border: 2px solid var(--reporter);
+}
+
+.lane-twarze {
+  --lane-color: var(--kat-twarz);
+}
+
+.lane-tekst {
+  --lane-color: var(--kat-tekst);
+}
+
+.lane-recznie {
+  --lane-color: var(--kat-recznie);
+}
+
+.lane-glos {
+  --lane-color: var(--kat-glos);
+}
+
+.lane-wyciete {
+  --lane-color: var(--kat-wyciete);
+}
+
+.lane-wyciete .timeline-block {
+  top: 0;
+  bottom: 0;
+}
+
+.playhead {
+  position: absolute;
+  top: -0.25rem;
+  bottom: -0.25rem;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--sygnal);
+  pointer-events: none;
+}
+
+.playhead::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -5px;
+  width: 12px;
+  height: 8px;
+  background: var(--sygnal);
+}
+
+/* --- Obiekty ---------------------------------------------------------------------- */
+
+.review-side .panel > h2 {
+  margin-bottom: var(--s-3);
+}
+
+.object-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 24rem;
+  overflow-y: auto;
+}
+
+.object {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-1) var(--s-3);
+  padding: var(--s-2) var(--s-1);
+  border-bottom: 1px solid var(--linia);
+}
+
+.object.is-selected {
+  background: var(--prusy-jasny);
+}
+
+.object-swatch {
+  width: 0.875rem;
+  height: 0.875rem;
+  flex: none;
+  background: var(--swatch);
+  border: 2px solid var(--tusz);
+}
+
+.object-swatch.is-off {
+  background: transparent;
+  border-style: dashed;
+}
+
+.cat-twarz {
+  --swatch: #3f7fcf;
+}
+
+.cat-tablica,
+.cat-tekst {
+  --swatch: #c8712a;
+}
+
+.cat-recznie {
+  --swatch: #8a5bc8;
+}
+
+.object-name {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--prusy);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+  cursor: pointer;
+}
+
+.object-range {
+  color: var(--tusz-2);
+  font-size: var(--t-14);
+}
+
+.object-state {
+  color: var(--tusz-2);
+  font-size: var(--t-14);
+}
+
+.flag {
+  padding: 0 var(--s-2);
+  border: 1px solid currentColor;
+  border-radius: 2px;
+  font-size: var(--t-14);
+  font-weight: 600;
+}
+
+.flag-reporter {
+  color: var(--sukces);
+}
+
+.flag-do-sprawdzenia {
+  color: var(--uwaga);
+  background: var(--uwaga-tlo);
+}
+
+.flag-śledzenie-w-toku {
+  color: var(--prusy);
+}
+
+.flag-błąd-śledzenia {
+  color: var(--blad);
+}
+
+/* --- Transkrypcja ---------------------------------------------------------------- */
+
+.transcript {
+  max-height: 28rem;
+  overflow-y: auto;
+}
+
+.speech + .speech {
+  margin-top: var(--s-4);
+}
+
+.speaker {
+  margin: 0 0 var(--s-1);
+  color: var(--tusz-2);
+  font-size: var(--t-14);
+  font-weight: 600;
+}
+
+/* Język segmentu (WF-18): tekst, nie sam kolor. */
+.segment-language {
+  margin-left: var(--s-1);
+  font-weight: 400;
+}
+
+.words {
+  margin: 0;
+  line-height: 1.9;
+}
+
+.word.is-current {
+  background: var(--prusy-jasny);
+  box-shadow: 0 2px 0 var(--prusy);
+}
+
+/* Słowo wycięte: tekst na pasku zaczernienia – ten sam znak co maska w obrazie. */
+.word.is-cut {
+  padding: 0.05em 0.3em;
+  background: var(--tusz);
+  color: var(--karta);
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+}
+
+/* Słowo w trybie edycji: przycisk, który wygląda jak tekst. */
+button.word {
+  padding: 0.05em 0.15em;
+  border: 0;
+  border-radius: 2px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  cursor: pointer;
+}
+
+button.word:hover:not(.is-cut) {
+  background: var(--prusy-jasny);
+}
+
+button.word.is-cut {
+  padding: 0.05em 0.3em;
+  background: var(--tusz);
+  color: var(--karta);
+}
+
+button.word:focus-visible {
+  outline: 3px solid var(--prusy);
+  outline-offset: 1px;
+}
+
+/* Słowo zmienione ręcznie: kropka Sygnału nad słowem. */
+.word.is-edited {
+  position: relative;
+}
+
+.word.is-edited::after {
+  content: '';
+  position: absolute;
+  top: -0.15em;
+  right: -0.1em;
+  width: 0.45em;
+  height: 0.45em;
+  border: 1px solid var(--tusz);
+  border-radius: 50%;
+  background: var(--sygnal);
+}
+
+.transcript-hint {
+  margin-top: calc(-1 * var(--s-2));
+  font-size: var(--t-14);
+}
+
+/* --- Korekty -------------------------------------------------------------------- */
+
+.object-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--s-2) var(--s-5);
+  margin-bottom: var(--s-3);
+}
+
+.object-filters .field {
+  margin: 0;
+}
+
+.object-count {
+  margin: 0 0 var(--s-2);
+  font-size: var(--t-14);
+}
+
+.mask-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-height: 2rem;
+  padding: 0 var(--s-1);
+  border: 0;
+  background: none;
+  color: var(--tusz-2);
+  font: inherit;
+  font-size: var(--t-14);
+  cursor: pointer;
+}
+
+.mask-switch-track {
+  position: relative;
+  width: 2.5rem;
+  height: 1.375rem;
+  border: 2px solid var(--linia-mocna);
+  border-radius: 999px;
+  background: var(--karta);
+}
+
+.mask-switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 0.875rem;
+  height: 0.875rem;
+  border-radius: 50%;
+  background: var(--linia-mocna);
+  transition: transform 120ms ease-out;
+}
+
+/* Maska włączona: tor Tuszu z kciukiem Sygnału, jak pasek zaczernienia. */
+.mask-switch[aria-checked='true'] .mask-switch-track {
+  border-color: var(--tusz);
+  background: var(--tusz);
+}
+
+.mask-switch[aria-checked='true'] .mask-switch-thumb {
+  background: var(--sygnal);
+  transform: translateX(1.125rem);
+}
+
+.mask-switch[aria-checked='true'] {
+  color: var(--tusz);
+  font-weight: 600;
+}
+
+.mask-switch:focus-visible {
+  outline: 3px solid var(--prusy);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mask-switch-thumb {
+    transition: none;
+  }
+}
+
+.object-actions {
+  display: inline-flex;
+  gap: var(--s-3);
+  margin-left: auto;
+}
+
+.link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--prusy);
+  font: inherit;
+  font-size: var(--t-14);
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+  cursor: pointer;
+}
+
+.link-button.is-danger {
+  color: var(--blad);
+}
+
+.link-button:focus-visible {
+  outline: 3px solid var(--prusy);
+  outline-offset: 2px;
+}
+
+.range-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+}
+
+.range-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--s-3);
+}
+
+.range-field .field {
+  margin: 0;
+}
+
+.timecode-field input {
+  width: 15ch;
+  font-family: var(--font-mono);
+}
+
+.review-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--s-4);
+  margin-top: calc(-1 * var(--s-2));
+}
+
+.review-tools .muted {
+  font-size: var(--t-14);
+}
+
+/* Warstwa rysowania: celownik nad obrazem, ramka szkicu w Sygnale z przerywaną krawędzią. */
+.draw-layer {
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.draw-layer:focus-visible {
+  outline: 3px solid var(--sygnal);
+  outline-offset: -3px;
+}
+
+.draw-box {
+  position: absolute;
+  background: rgb(242 183 5 / 0.28);
+  border: 3px dashed var(--sygnal);
+  box-shadow: 0 0 0 1px var(--tusz);
+  pointer-events: none;
+}
+
+.manual-panel {
+  padding: var(--s-4) var(--s-5);
+  border: 2px solid var(--tusz);
+  border-left: 8px solid var(--sygnal);
+  border-radius: var(--r-panel);
+  background: var(--karta);
+}
+
+.manual-panel h2 {
+  margin-bottom: var(--s-2);
+  font-size: var(--t-16);
+}
+
+.manual-hint {
+  margin: 0 0 var(--s-3);
+  color: var(--tusz-2);
+}
+
+.manual-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--s-3) var(--s-6);
+}
+
+.manual-options .field,
+.manual-options fieldset {
+  margin: 0;
+}
+
+.manual-actions {
+  display: flex;
+  gap: var(--s-3);
+  margin-top: var(--s-4);
+}
+
+/* --- Decyzja ------------------------------------------------------------------- */
+
+.decision-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  margin: var(--s-6) calc(-1 * var(--s-3)) 0;
+  padding: var(--s-3) var(--s-4);
+  border-top: 2px solid var(--tusz);
+  background: var(--karta);
+  box-shadow: 0 -6px 16px rgb(24 33 46 / 0.08);
+}
+
+.decision-note {
+  margin: 0 auto 0 0;
+  max-width: none;
+  color: var(--tusz-2);
+  font-size: var(--t-14);
+}
+
+.read-only-note {
+  margin-top: var(--s-6);
+  max-width: none;
+  padding: var(--s-3) var(--s-4);
+  border-left: 6px solid var(--linia-mocna);
+  background: var(--karta);
+  color: var(--tusz-2);
+}
+
+@media (max-width: 1100px) {
+  .review-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
